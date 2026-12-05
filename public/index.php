@@ -125,7 +125,7 @@ function sidebar(Store $store, ?string $active, string $page): array
             'name' => $info['name'] ?? basename($p),
             'detail' => home_short($p),
             'url' => link_to('/project', ['p' => $p]),
-            'kind' => $info['kind'] ?? 'missing',
+            'kind' => $info === null ? 'missing' : (!empty($info['console']) ? 'console' : $info['kind']),
             'missing' => $info === null,
             'active' => $p === $active,
         ];
@@ -144,6 +144,8 @@ function project_view(array $project): array
         'description' => $project['description'],
         'kind' => $project['kind'],
         'isXepress' => $project['kind'] === 'xepress',
+        'console' => $project['console'],
+        'command' => $project['command'],
         'installed' => $project['installed'],
         'problem' => (string)$project['problem'],
         'icon' => $project['icon'] ? link_to('/icon', ['p' => $project['path']]) : '',
@@ -356,7 +358,11 @@ try
             $exe = $tool->Path() ?? fail('Install phpxe-desktop first (Setup).');
             if (!$project['installed'])
                 fail('Install its packages first (composer install).');
-            $argv = Projects::RunArgv($exe, $root, Projects::Options($store, $root)['run']);
+            $argv = Projects::RunArgv($exe, $root, Projects::Options($store, $root)['run'], $project['console']);
+            // A console app runs in a terminal (its input, output and exit code are the terminal's): the page types
+            // this line into a new one, which starts in the app's folder.
+            if ($project['console'])
+                json_out(['terminal' => Projects::ShellLine(Projects::RunArgv(Proc::Which('phpxe-desktop') === $exe ? 'phpxe-desktop' : $exe, '.', Projects::Options($store, $root)['run'], true)), 'title' => $project['name']]);
             json_out(['job' => $jobs->Start("Run {$project['name']}", [['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv]], ['kind' => 'run', 'project' => $root])]);
         }
         if ($j = $jobs->Running('build', $root) ?? $jobs->Running('composer', $root))
@@ -372,7 +378,7 @@ try
             $argv = Projects::BuildArgv($exe, $root, $o);
             $steps = [['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv]];
             if ($o['install'])
-                $steps[] = ['label' => 'Install it (your applications menu)', 'argv' => [Projects::BuiltFile($project, $o), '--install']];
+                $steps[] = ['label' => $project['console'] ? "Install it (the {$project['command']} command)" : 'Install it (your applications menu)', 'argv' => Projects::InstallArgv($project, $o)];
             json_out(['job' => $jobs->Start("Build {$project['name']}", $steps, ['kind' => 'build', 'project' => $root])]);
         }
         if (Proc::Which('composer') === null)
@@ -391,6 +397,8 @@ try
             'manifest' => ['mode' => (string)($project['manifest']['build']['mode'] ?? 'bundled'), 'runtime' => (string)($project['manifest']['build']['runtime'] ?? '')],
             'runtimes' => array_map(fn($r) => ['name' => $r['name'], 'version' => $r['version'], 'kind' => $r['kind']], $list['bundling']),
             'name' => $project['name'],
+            'console' => $project['console'],
+            'command' => $project['command'],
             'protect' => (string)($project['manifest']['build']['protect'] ?? 'none'),
             'signing' => Signing::Info() + ['supported' => Signing::Supported($tool->Version()), 'since' => Signing::SINCE],
         ]);

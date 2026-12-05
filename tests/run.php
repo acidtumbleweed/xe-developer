@@ -114,6 +114,26 @@ test('Run and build options become the right command lines', function () use ($t
     same('/a/dist/mine', Projects::BuiltFile(['path' => '/a', 'manifest' => ['name' => 'X', 'install' => ['command' => 'mine']]], ['out' => '']));
 });
 
+test('Command-line apps: arguments after --, a line for the terminal, script mode, --phpxe-install', function () use ($tmp) {
+    @mkdir("$tmp/cli", 0777, true);
+    file_put_contents("$tmp/cli/phpxe-desktop.json", json_encode(['id' => 'com.example.cli', 'name' => 'My Cli', 'kind' => 'console', 'entry' => 'bin/cli.php', 'install' => ['command' => 'mycli']]));
+    $project = Projects::Inspect("$tmp/cli");
+    same([true, 'mycli'], [$project['console'], $project['command']]);
+    same(false, Projects::Inspect("$tmp/app")['console'] ?? false, 'a window app');
+    $run = Projects::RunArgv('/x/phpxe-desktop', '/a b', ['runtime' => '', 'args' => 'add "two words" --all'], true);
+    same(['/x/phpxe-desktop', 'run', '/a b', '--', 'add', 'two words', '--all'], $run);
+    same("/x/phpxe-desktop run '/a b' -- add 'two words' --all", Projects::ShellLine($run));
+    same("'\$(rm -rf x)' 'a'\\''b'", Projects::ShellLine(['$(rm -rf x)', "a'b"]), 'quoted for a shell');
+    same(['/x/phpxe-desktop', 'build', '/a', '--mode', 'script'], Projects::BuildArgv('/x/phpxe-desktop', '/a', ['mode' => 'script', 'runtime' => 'php-8.3-static', 'out' => '', 'skipBefore' => false]));
+    same(["$tmp/cli/dist/mycli", '--phpxe-install'], Projects::InstallArgv($project, ['out' => '']));
+    same(['/a/dist/my-app', '--install'], Projects::InstallArgv(['path' => '/a', 'manifest' => ['name' => 'My App']], ['out' => '']));
+    $store = new Store("$tmp/store-cli.sqlite");
+    same('script', Projects::SaveOptions($store, $project, ['build' => ['mode' => 'script']])['build']['mode']);
+    throws(fn() => Projects::SaveOptions($store, ['path' => "$tmp/app"], ['build' => ['mode' => 'script']]), 'bundled or system');
+    same(['label' => 'phpxe-desktop new (console)', 'argv' => ['/x/pd', 'new', "$tmp/newcli", '--template', 'console', '--name', 'Cli', '--id', 'com.example.c']],
+        Projects::NewSteps('console', "$tmp/newcli", 'Cli', 'com.example.c', '/x/pd')[0]);
+});
+
 test('Options are checked and saved (and can go into the manifest)', function () use ($tmp) {
     $store = new Store("$tmp/store.sqlite");
     file_put_contents("$tmp/app/phpxe-desktop.json", json_encode(['id' => 'com.example.app', 'name' => 'App']));

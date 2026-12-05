@@ -1,12 +1,12 @@
 <layout title="{project[name]} · xe-developer" script="project" page="project-page">
-<div class="app" data-project="{project[path]}" data-running="{running}">
+<div class="app" data-project="{project[path]}" data-running="{running}" data-console="{project[console]}">
     <sidebar sidebar="{sidebar}" />
     <main class="main">
         <header class="page-head project-head">
-            <span class="app-icon big"><if cond="{project[icon]}"><img src="{project[icon]}" alt=""><elseif cond="{project[isXepress]}" />📰<else />▢</if></span>
+            <span class="app-icon big"><if cond="{project[icon]}"><img src="{project[icon]}" alt=""><elseif cond="{project[isXepress]}" />📰<elseif cond="{project[console]}" />⌨️<else />▢</if></span>
             <div class="project-title">
                 <h1>{project[name]} <if cond="{project[version]}"><span class="muted version">{project[version]}</span></if></h1>
-                <p class="muted"><code>{project[id]}</code> · <span title="{project[path]}">{project[short]}</span><if cond="{project[isXepress]}"> · xepress</if></p>
+                <p class="muted"><code>{project[id]}</code> · <span title="{project[path]}">{project[short]}</span><if cond="{project[isXepress]}"> · xepress</if><if cond="{project[console]}"> · command-line app</if></p>
             </div>
             <div class="buttons">
                 <span class="split">
@@ -38,7 +38,7 @@
             <nav class="tabs wide" role="tablist">
                 <button type="button" role="tab" data-tab="overview">Overview</button>
                 <button type="button" role="tab" data-tab="git">Git</button>
-                <button type="button" role="tab" data-tab="plugins">Plugins</button>
+                <if not cond="{project[console]}"><button type="button" role="tab" data-tab="plugins">Plugins</button></if>
                 <button type="button" role="tab" data-tab="manifest">Manifest</button>
             </nav>
 
@@ -51,7 +51,7 @@
                             <p>Last build: <strong>{project[built][name]}</strong> ({project[built][sizeText]}, {project[built][when]})
                                 <if cond="{desktop}"><button type="button" class="link-button" data-open-folder="dist">Show it</button></if></p>
                         <else />
-                            <p class="muted">Not built yet: Build makes <code>dist/{project[name]}</code>, one file to share.</p>
+                            <p class="muted">Not built yet: Build makes <code>dist/{project[command]}</code>, one file to share.</p>
                         </if>
                         <div class="buttons">
                             <button type="button" data-composer="install">composer install</button>
@@ -60,6 +60,16 @@
                         </div>
                     </section>
 
+                    <if cond="{project[console]}">
+                    <section class="card">
+                        <div class="card-head"><h2>In a terminal</h2></div>
+                        <p>It's a command-line app: <strong>▶ Run</strong> starts it in a terminal below, with the arguments in Run options
+                            (⚙). Built and installed, it's the <code>{project[command]}</code> command.</p>
+                        <p class="muted small">Its own code reads <code>$argv</code>, writes to the terminal and ends with an exit code.
+                            The built file's options start with <code>--phpxe-</code> (like <code>--phpxe-install</code>): every other
+                            argument is the app's.</p>
+                    </section>
+                    <else />
                     <section class="card">
                         <div class="card-head"><h2>Components</h2><span class="muted small">click one to edit it</span></div>
                         <ul class="chips">
@@ -77,6 +87,7 @@
                             </foreach>
                         </if>
                     </section>
+                    </if>
                 </div>
 
                 <section class="card">
@@ -131,7 +142,7 @@
                     <label class="field">
                         <span>Arguments for the app</span>
                         <input type="text" name="runArgs" spellcheck="false" placeholder="--example value">
-                        <span class="muted small">Passed to the app (PHP reads them from <code>PHPXE_ARGS</code>).</span>
+                        <span class="muted small"><if cond="{project[console]}">The command's arguments (<code>$argv</code>), as you'd type them after it.<else />Passed to the app (PHP reads them from <code>PHPXE_ARGS</code>).</if></span>
                     </label>
                 </div>
                 <div data-build-fields>
@@ -140,6 +151,7 @@
                         <label class="check"><input type="radio" name="mode" value=""> As phpxe-desktop.json says: <span data-manifest-mode></span></label>
                         <label class="check"><input type="radio" name="mode" value="bundled"> Bundled: PHP goes inside (runs anywhere; bigger)</label>
                         <label class="check"><input type="radio" name="mode" value="system"> This computer's: uses the PHP where it runs (small; needs PHP there)</label>
+                        <if cond="{project[console]}"><label class="check"><input type="radio" name="mode" value="script"> A PHP script: no launcher at all, run by the PHP where it runs (smallest; needs PHP there)</label></if>
                     </fieldset>
                     <label class="field" data-build-runtime>
                         <span>PHP to bundle</span>
@@ -167,7 +179,7 @@
                         <div class="muted small" data-signing></div>
                     </div>
                     <label class="check"><input type="checkbox" name="skipBefore"> Skip its build step (build.before) — it's already built</label>
-                    <label class="check"><input type="checkbox" name="install"> Install it afterwards (your applications menu)</label>
+                    <label class="check"><input type="checkbox" name="install"> Install it afterwards <if cond="{project[console]}">(the <code>{project[command]}</code> command)<else />(your applications menu)</if></label>
                     <label class="check"><input type="checkbox" name="saveToManifest"> Also make the PHP and Protect choices the app's own (phpxe-desktop.json)</label>
                 </div>
                 <p class="muted small mono command-preview" data-command-preview></p>

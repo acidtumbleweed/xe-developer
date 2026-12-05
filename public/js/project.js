@@ -1,9 +1,11 @@
 // One app: run (and stop), build, doctor, Composer, plugins.
 import { api, get, toast, watchJob, qs, qsa, load, save } from './ui.js';
 import { loadGit } from './git.js';
+import { runInTerminal } from './terminal.js';
 
 const root = qs('[data-project]');
 const p = root.dataset.project;
+const isConsole = !!root.dataset.console && root.dataset.console !== 'false';
 const runBtn = qs('[data-run]');
 const stopBtn = qs('[data-stop]');
 let runningId = root.dataset.running || '';
@@ -35,6 +37,11 @@ runBtn.addEventListener('click', async () => {
   runBtn.disabled = true;
   try {
     const r = await api('/api/projects/run', { p });
+    if (r.terminal) {
+      // A command-line app: typed into a new terminal, where it reads and writes and you can stop it with Ctrl+C.
+      await runInTerminal(r.terminal, r.title);
+      return;
+    }
     runningId = r.job;
     showRunning();
     toast('It opens in its own window: it reloads when you save files, and F12 opens the inspector.');
@@ -197,6 +204,7 @@ function preview() {
   if (optionsFor === 'run') {
     cmd = ['phpxe-desktop', 'run', '.'];
     if (f.runRuntime.value) cmd.push('--runtime', f.runRuntime.value);
+    if (isConsole) cmd.push('--');
     if (f.runArgs.value.trim()) cmd.push(f.runArgs.value.trim());
   } else {
     const mode = f.mode.value;
@@ -208,7 +216,7 @@ function preview() {
     if (f.protect.value) cmd.push('--protect', f.protect.value);
     if (f.sign.checked) cmd.push('--sign', optData.signing.key.replace(/^\/(home\/[^/]+|root)\//, '~/'));
     const effective = mode || optData.manifest.mode;
-    qs('[data-build-runtime]').hidden = effective === 'system';
+    qs('[data-build-runtime]').hidden = effective === 'system' || effective === 'script';
   }
   qs('[data-command-preview]').textContent = cmd.map((x, i) => (i < 3 || x.startsWith('-') ? x : quote(x))).join(' ');
 }
@@ -227,7 +235,7 @@ async function openOptions(kind) {
   qs('[data-build-fields]').hidden = kind !== 'build';
   qs('[data-options-go]').textContent = kind === 'run' ? 'Save and run' : 'Save and build';
   qs('[data-manifest-mode]').textContent = manifest.mode + (manifest.runtime ? `, ${manifest.runtime}` : '');
-  qs('[data-default-out]').textContent = 'dist/' + optData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  qs('[data-default-out]').textContent = 'dist/' + optData.command;
   const opts = (first) => `<option value="">${first}</option>` + runtimes.map((r) => `<option value="${esc(r.name)}">${esc(r.name)} (PHP ${esc(r.version)}, ${esc(r.kind || 'runtime')})</option>`).join('');
   f.runRuntime.innerHTML = opts('This computer\'s PHP');
   f.buildRuntime.innerHTML = opts(manifest.runtime ? `As phpxe-desktop.json says (${manifest.runtime})` : 'The first one that fits the app');

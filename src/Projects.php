@@ -17,6 +17,7 @@ final class Projects
 
     public const TEMPLATES = [
         'hello' => ['label' => 'Hello', 'icon' => '👋', 'about' => 'A page and an about page: the smallest app to start from.'],
+        'console' => ['label' => 'Command-line app', 'icon' => '⌨️', 'about' => 'Runs in a terminal: arguments in, text out, an exit code. No window (needs a phpxe-desktop with console apps).'],
         'todo' => ['label' => 'To-do list', 'icon' => '✅', 'about' => 'The guide\'s to-do app: SQLite, forms, file dialogs and notifications.'],
         'xepress' => ['label' => 'xepress site', 'icon' => '📰', 'about' => 'The xepress CMS as a desktop app: articles, pages, themes and plugins, written on your own computer.'],
     ];
@@ -44,6 +45,9 @@ final class Projects
             'version' => (string)($manifest['version'] ?? ''),
             'description' => (string)($manifest['description'] ?? ''),
             'kind' => $xepress ? 'xepress' : 'app',
+            // phpxe-desktop's "kind": "console": runs in a terminal (no window, no pages).
+            'console' => ($manifest['kind'] ?? 'window') === 'console',
+            'command' => self::Command($manifest, $root),
             'icon' => $icon,
             'installed' => is_dir("$root/vendor"),
             'phpxe' => is_file("$root/phpxe.json"),
@@ -52,6 +56,15 @@ final class Projects
             'git' => is_dir("$root/.git"),
             'built' => self::Built($root, $manifest),
         ];
+    }
+
+    /** The command a console app installs as: install.command, else the name in lowercase-with-dashes. */
+    public static function Command(array $manifest, string $root): string
+    {
+        $command = (string)($manifest['install']['command'] ?? '');
+        if ($command === '')
+            $command = trim(preg_replace('~[^a-z0-9]+~', '-', strtolower((string)($manifest['name'] ?? basename($root)))) ?? '', '-');
+        return $command;
     }
 
     /** The newest file in dist/ (what `phpxe-desktop build` made), if any. */
@@ -480,7 +493,7 @@ final class Projects
                 'args' => trim((string)($run['args'] ?? '')),
             ],
             'build' => [
-                'mode' => in_array($build['mode'] ?? '', ['', 'bundled', 'system'], true) ? (string)($build['mode'] ?? '') : throw new \InvalidArgumentException('The mode is bundled or system.'),
+                'mode' => in_array($build['mode'] ?? '', ['', ...self::Modes($project)], true) ? (string)($build['mode'] ?? '') : throw new \InvalidArgumentException(empty($project['console']) ? 'The mode is bundled or system.' : 'The mode is bundled, system or script.'),
                 'runtime' => self::RuntimeChoice((string)($build['runtime'] ?? '')),
                 'out' => trim((string)($build['out'] ?? '')),
                 'skipBefore' => !empty($build['skipBefore']),
@@ -526,16 +539,39 @@ final class Projects
         throw new \InvalidArgumentException("There's no runtime \"$v\".");
     }
 
-    /** phpxe-desktop run's command line with these options. */
-    public static function RunArgv(string $exe, string $root, array $o): array
+    /** build.mode choices: script (a PHP file run by the PHP where it runs) is for console apps only. */
+    public static function Modes(array $project): array
+    {
+        return empty($project['console']) ? ['bundled', 'system'] : ['bundled', 'system', 'script'];
+    }
+
+    /**
+     * phpxe-desktop run's command line with these options. A console app's arguments go after `--`, so phpxe-desktop
+     * passes them on as they are (its own options look the same).
+     */
+    public static function RunArgv(string $exe, string $root, array $o, bool $console = false): array
     {
         $argv = [$exe, 'run', $root];
         if ($o['runtime'] !== '')
             array_push($argv, '--runtime', $o['runtime']);
         $args = Proc::Split($o['args']);
+        if ($console)
+            $argv[] = '--';
         if ($args)
             array_push($argv, ...$args); // the app gets these (after the folder)
         return $argv;
+    }
+
+    /** An argv as a line for a shell (the terminal a console app runs in). */
+    public static function ShellLine(array $argv): string
+    {
+        return implode(' ', array_map(fn($a) => preg_match('#^[\w./=:@+,-]+$#', $a) ? $a : escapeshellarg($a), $argv));
+    }
+
+    /** The step that installs a built file: a console app's own options are --phpxe-*. */
+    public static function InstallArgv(array $project, array $o): array
+    {
+        return [self::BuiltFile($project, $o), empty($project['console']) ? '--install' : '--phpxe-install'];
     }
 
     /** Where a build puts the file: -o, else dist/<command> (install.command, else the name in lowercase-with-dashes). */
@@ -544,11 +580,7 @@ final class Projects
         $root = $project['path'];
         if ($o['out'] !== '')
             return str_starts_with($o['out'], '/') ? $o['out'] : "$root/{$o['out']}";
-        $m = $project['manifest'] ?? [];
-        $command = (string)($m['install']['command'] ?? '');
-        if ($command === '')
-            $command = trim(preg_replace('~[^a-z0-9]+~', '-', strtolower((string)($m['name'] ?? basename($root)))) ?? '', '-');
-        return "$root/dist/$command";
+        return "$root/dist/" . self::Command($project['manifest'] ?? [], $root);
     }
 
     /** phpxe-desktop build's command line with these options. */
@@ -557,7 +589,7 @@ final class Projects
         $argv = [$exe, 'build', $root];
         if ($o['mode'] !== '')
             array_push($argv, '--mode', $o['mode']);
-        if ($o['runtime'] !== '' && $o['mode'] !== 'system')
+        if ($o['runtime'] !== '' && !in_array($o['mode'], ['system', 'script'], true))
             array_push($argv, '--runtime', $o['runtime']);
         if ($o['out'] !== '')
             array_push($argv, '-o', str_starts_with($o['out'], '/') ? $o['out'] : "$root/{$o['out']}");

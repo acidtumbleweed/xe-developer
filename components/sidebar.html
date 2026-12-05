@@ -11,7 +11,7 @@
         <foreach collection="{sidebar[apps]}" as="app">
             <li class="app-link" class:active="{app[active]}" class:missing="{app[missing]}">
                 <a href="{app[url]}" title="{app[path]}">
-                    <span class="nav-icon" aria-hidden="true"><if cond="{app[missing]}">?<elseif cond="{app[kind]}" eq="xepress" />📰<else />▢</if></span>
+                    <span class="nav-icon" aria-hidden="true"><if cond="{app[missing]}">?<elseif cond="{app[kind]}" eq="xepress" />📰<elseif cond="{app[kind]}" eq="console" />⌨️<else />▢</if></span>
                     <span class="app-text"><span class="app-name">{app[name]}</span><span class="app-detail">{app[detail]}</span></span>
                 </a>
                 <if cond="{app[missing]}"><button type="button" class="icon-button" data-forget="{app[path]}" title="Take it off the list (its folder is gone)">✕</button></if>

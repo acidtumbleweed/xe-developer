@@ -65,7 +65,7 @@ xe-market checks against the public key in its listing.
 | Page | What it does |
 | --- | --- |
 | **Setup** | phpxe-desktop: installed version, newer releases, install / update / doctor; what else is needed (PHP, Composer, Git, gh) |
-| **New app** | A new app from a template (hello, to-do, xepress site) in a folder you choose |
+| **New app** | A new app from a template (hello, command-line app, to-do, xepress site) in a folder you choose |
 | **Plugins** | The marketplace: every source's plugins, search, tags, which apps have each, Add / Remove per app; **Sources** tab |
 | **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
 | **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app is added to your list) |
@@ -82,6 +82,14 @@ The ⚙ next to Run and Build opens the options, saved per app:
   or pack into a phar: see phpxe-desktop's README "Protecting the code"), **sign it** with your key (made there with one
   click; its public key is shown to copy into a marketplace listing), skip the build step, install it
   afterwards; optionally written into the app's `phpxe-desktop.json` as its defaults. The dialog shows the command it runs.
+
+### Command-line apps
+
+An app whose `phpxe-desktop.json` says `"kind": "console"` (the **Command-line app** template) has no window: **▶ Run**
+types `phpxe-desktop run . -- <arguments>` into a new terminal in the app's folder, where it reads, writes and exits
+like any command (Ctrl+C stops it). Build can also make it a plain **PHP script** (`build.mode` script: no launcher,
+run by the PHP where it runs), and installing puts it on your PATH as its command (`install.command`). Its page swaps
+Components and Plugins (pages-only) for how to run it. They need a phpxe-desktop with console apps.
 
 ### PHP runtimes
 

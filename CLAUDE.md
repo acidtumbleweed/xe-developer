@@ -29,6 +29,10 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   wins. A plugin we make = an entry in marketplace/plugins.json. Adding takes repository/constraint from the listing.
 - **Run/Build options** = `Projects::Options/SaveOptions` (setting `options:<path>`), `RunArgv/BuildArgv/BuiltFile`;
   a new phpxe-desktop flag = a field there + the dialog in pages/project.html + `preview()` in project.js.
+- **Console projects** (`Projects::Inspect` `console` = manifest kind console, `command` = `Projects::Command`): Run
+  doesn't start a job but answers `terminal` = `ShellLine(RunArgv(..., '.', ..., true))` (args after `--`), which
+  project.js types into a new terminal (`runInTerminal`); build mode `script` only for them (`Modes()`), the install
+  step = `InstallArgv` (`--phpxe-install`); the page hides Components/Plugins. Template `console` = phpxe-desktop's.
 - **Protect & sign** (Build options): `protect` ('' = the manifest's | none | strip | pack) → `--protect`, `sign` →
   `--sign Signing::KeyFile()` (phpxe-desktop's default key; `Signing::Make` = `phpxe-desktop key new`, only the .pub is
   read). Both need phpxe-desktop ≥ `Signing::SINCE` (checked when building, the dialog disables them).
