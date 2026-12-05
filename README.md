@@ -7,6 +7,12 @@ highlighting, use Git and GitHub, and work in a built-in terminal.
 
 It's a phpxe-desktop app itself (PHP + phpxe templates + plain JavaScript, no build step for the scripts).
 
+![Setup: phpxe-desktop, what else it needs, and your apps](docs/screenshots/setup.png)
+
+| | |
+|---|---|
+| ![Editing an app's components, with syntax highlighting](docs/screenshots/editor.png) | ![Build options: which PHP, protecting the code, signing](docs/screenshots/build-options.png) |
+
 ## Get it
 
 Download `xe-developer-linux-x86_64` from the latest release, `chmod +x` it and run it. Or from the source:
