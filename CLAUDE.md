@@ -33,6 +33,9 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
 - **Runtimes** = `Runtimes` reads phpxe-desktop's own files (store dir, runtimes.json) and changes them only through
   `phpxe-desktop runtime …` jobs. Downloads only from `STATIC_PHP` (static-php.dev); bin/fetch-php.php wraps a php into
   `runtime/{bin/php, runtime.json}` (same format as phpxe-desktop's Static PHP workflow).
+- **Release** = xe-deploy (acidtumbleweed/xe-deploy), a separate app: `Deploy::Find()` (its installed.json, else
+  `xe-deploy` on PATH) + `Open()` = `xe-deploy <folder>` started on its own; POST /api/deploy. xe-deploy reads our
+  `projects` table read-only: keep its columns (path, added_at, opened_at).
 - phpxe templates: a boolean attribute prints "1"/"" (never `checked="{b}"`); a literal `{` is `&#123;`; regexes that
   contain `~` use `#` as the delimiter.
 - Tests: `composer test` (tests/run.php, must stay green). Browser checks: `PHP_CLI_SERVER_WORKERS=4 php -S

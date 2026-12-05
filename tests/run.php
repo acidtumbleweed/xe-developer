@@ -349,6 +349,31 @@ test('Adding a plugin from Git: a VCS repository, then composer require --dev, t
 
 // region php runtimes
 
+test('xe-deploy is found where phpxe-desktop installs apps, and started with the app\'s folder', function () use ($tmp) {
+    $data = "$tmp/deploy-data";
+    putenv("XDG_DATA_HOME=$data");
+    try
+    {
+        $dir = "$data/phpxe-desktop/apps/" . XeDeveloper\Deploy::ID;
+        if (XeDeveloper\Proc::Which('xe-deploy') === null)
+            same(null, XeDeveloper\Deploy::Find(), 'not installed');
+        @mkdir($dir, 0700, true);
+        file_put_contents("$dir/xe-deploy", "#!/bin/sh\n");
+        chmod("$dir/xe-deploy", 0755);
+        file_put_contents("$dir/installed.json", json_encode(['id' => XeDeveloper\Deploy::ID, 'file' => "$dir/xe-deploy"]));
+        same("$dir/xe-deploy", XeDeveloper\Deploy::Find());
+        $started = null;
+        XeDeveloper\Deploy::$starter = function (array $argv) use (&$started) { $started = $argv; return true; };
+        check(XeDeveloper\Deploy::Open('/some/app'));
+        same(["$dir/xe-deploy", '/some/app'], $started);
+    }
+    finally
+    {
+        XeDeveloper\Deploy::$starter = null;
+        putenv("XDG_DATA_HOME=$tmp/home/.local/share");
+    }
+});
+
 test('Runtimes: static-php.dev\'s listing, newest patch of each version for this machine', function () {
     $listing = '<a href="php-8.3.9-cli-linux-x86_64.tar.gz">…</a> <a href="php-8.3.14-cli-linux-x86_64.tar.gz"></a>'
         . '<a href="php-8.4.2-cli-linux-x86_64.tar.gz"></a> <a href="php-8.4.2-cli-linux-aarch64.tar.gz"></a> <a href="php-7.4.33-cli-linux-x86_64.tar.gz"></a>'

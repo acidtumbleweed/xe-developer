@@ -69,6 +69,16 @@ async function job(url, body, reloadAfter = true) {
 qs('[data-build]').addEventListener('click', () => job('/api/projects/build', { p }));
 qs('[data-doctor]').addEventListener('click', () => job('/api/tool/doctor', { p }, false));
 qsa('[data-composer]').forEach((b) => b.addEventListener('click', () => job('/api/projects/' + b.dataset.composer, { p })));
+qs('[data-deploy]')?.addEventListener('click', async (e) => {
+  e.target.disabled = true;
+  try {
+    await api('/api/deploy', { p });
+    toast('Opening it in xe-deploy…');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  setTimeout(() => { e.target.disabled = false; }, 1500);
+});
 qsa('[data-open-folder]').forEach((b) => b.addEventListener('click', () => api('/api/open-folder', { p, what: b.dataset.openFolder }).catch((err) => toast(err.message, 'error'))));
 qs('[data-forget-project]').addEventListener('click', async () => {
   if (!confirm('Take this app off your list? Its folder and files stay where they are.')) return;

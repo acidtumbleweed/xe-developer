@@ -23,6 +23,7 @@ use XeDeveloper\Runtimes;
 use XeDeveloper\Signing;
 use XeDeveloper\GitHub;
 use XeDeveloper\Terminals;
+use XeDeveloper\Deploy;
 use XeDeveloper\Jobs;
 use XeDeveloper\Plugins;
 use XeDeveloper\Projects;
@@ -418,6 +419,17 @@ try
         if (!$desktop)
             json_out(['ok' => false, 'path' => $target]);
         Desktop::OpenExternal($target);
+        json_out(['ok' => true]);
+    }
+
+    // xe-deploy releases the app: started with its folder (`xe-deploy <folder>` opens it there).
+    if ($method === 'POST' && $path === '/api/deploy')
+    {
+        $project = project_at($store, body()['p'] ?? null);
+        if (Deploy::Find() === null)
+            json_out(['error' => 'xe-deploy isn\'t installed: install it from xe-market (or ' . Deploy::MARKET . ').', 'missing' => true], 404);
+        if (!Deploy::Open($project['path']))
+            fail('xe-deploy couldn\'t be started.');
         json_out(['ok' => true]);
     }
 

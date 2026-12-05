@@ -52,6 +52,9 @@ offers to add it to their applications menu.
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
+Or with [xe-deploy](https://github.com/acidtumbleweed/xe-deploy), which does the version, commit, tag and push for you
+and follows the build (an app's 🚀 Release button opens it there).
+
 `bin/release.sh` is the build step (`RUNTIME=<a stored runtime>` to skip the download). The code is protected as
 `build.protect` in phpxe-desktop.json says. With a repository secret `PHPXE_SIGNING_KEY` (the hex in
 `~/.config/phpxe-desktop/signing.key`, made with `phpxe-desktop key new`) each file also gets a `.sig`, which
@@ -66,7 +69,7 @@ xe-market checks against the public key in its listing.
 | **Plugins** | The marketplace: every source's plugins, search, tags, which apps have each, Add / Remove per app; **Sources** tab |
 | **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
 | **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app is added to your list) |
-| **An app** | Run ⚙ and Build ⚙ (with saved options), Edit files, Doctor; tabs Overview, Git, Plugins, Manifest |
+| **An app** | Run ⚙ and Build ⚙ (with saved options), 🚀 Release (opens it in xe-deploy), Edit files, Doctor; tabs Overview, Git, Plugins, Manifest |
 | **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines |
 | **Terminal** | Ctrl+` on any page: real shells docked at the bottom, tabs per app, they keep running between pages |
 
@@ -145,6 +148,7 @@ To list a new plugin of ours: add it to `marketplace/plugins.json` and push.
 | `src/Projects.php` | Apps: files, templates, compile checks, Run/Build options |
 | `src/Plugins.php`, `src/Marketplace.php` | Installed plugins; marketplace sources |
 | `src/Runtimes.php`, `bin/fetch-php.php` | PHP runtimes |
+| `src/Deploy.php` | xe-deploy: found where phpxe-desktop installs apps, started with an app's folder (🚀 Release) |
 | `src/Git.php`, `src/GitHub.php` | Git (status, commits, branches, pull/push as jobs) and GitHub (through `gh`) |
 
 Data lives in phpxe-desktop's data folder for the app (`~/.local/share/com.acidtumbleweed.xedeveloper`), or
