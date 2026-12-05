@@ -22,6 +22,7 @@
     },
     "build": {
         "mode": "bundled",
+        "protect": "pack",
         "before": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"],
         "exclude": ["*.md", "tests/", "pages/", "composer.lock", "storage/"]
     },

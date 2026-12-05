@@ -67,6 +67,17 @@ final class Proc
             : [...$argv, '-n'];
     }
 
+    /**
+     * How to run one of our own PHP scripts with $args. A built xe-developer keeps its code in a phar (build.protect
+     * pack), and PHP can't start a phar:// path as its script, so that one is require'd from -r ($argv as usual).
+     */
+    public static function Script(string $file, string ...$args): array
+    {
+        if (!str_starts_with($file, 'phar://'))
+            return [...self::PhpArgv(), $file, ...$args];
+        return [...self::PhpArgv(), '-r', '$argv = array_slice($argv, 1); $_SERVER["argv"] = $argv; require $argv[0];', '--', $file, ...$args];
+    }
+
     /** The php for building your apps: the one on your PATH, else this one. */
     public static function AppPhp(): array
     {

@@ -42,7 +42,7 @@ final class Terminals
         touch("$base.in");
         $setsid = Proc::Which('setsid');
         $runner = dirname(__DIR__) . '/bin/term.php';
-        $argv = $setsid ? [$setsid, '-f', ...Proc::PhpArgv(), $runner, "$base.json"] : [...Proc::PhpArgv(), $runner, "$base.json"];
+        $argv = $setsid ? [$setsid, '-f', ...Proc::Script($runner, "$base.json")] : Proc::Script($runner, "$base.json");
         $p = proc_open($argv, [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', "$base.err", 'a']], $pipes);
         if (!is_resource($p))
             throw new \RuntimeException('The terminal couldn\'t start.');

@@ -9,8 +9,10 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   place people type commands, and it's their own shell.
 - **Programs**: `Proc::Env()` = the environment for anything of the user's (PHPXE_* and the bundled PHP's
   `LD_LIBRARY_PATH`/empty `PHP_INI_SCAN_DIR` removed). Our own PHP scripts (bin/job.php, bin/term.php,
-  bin/fetch-php.php) start with `Proc::PhpArgv()` (a bundled PHP needs its ini, ext dir and libs); an app's own build
-  commands use `Proc::AppPhp()` (the php on PATH). Never `PHP_BINARY` directly.
+  bin/fetch-php.php) start with `Proc::Script($file, ...$args)` (`PhpArgv()` = a bundled PHP's ini, ext dir and libs;
+  the built app is packed (build.protect pack), so our code is in a phar that PHP can't start by name: Script()
+  `require`s it from -r); an app's own build commands use `Proc::AppPhp()` (the php on PATH). Never `PHP_BINARY`
+  directly, never `glob/realpath/chdir` on our own files (they're inside the phar).
 - **Jobs** (`Jobs`, bin/job.php): anything slow is a job (steps = argv or `write`), followed by `watchJob()` in
   ui.js; `kind` + `project` meta stop two at once. A job that should add an app when done: meta `then.add_project`.
 - **Terminals** (`Terminals`, bin/term.php, public/js/terminal.js): `script -qfec $SHELL /dev/null` = a real PTY; output

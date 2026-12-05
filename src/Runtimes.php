@@ -168,7 +168,7 @@ final class Runtimes
             throw new \InvalidArgumentException('That isn\'t one of static-php.dev\'s PHP builds.');
         $dir = $tmp . '/php-' . $m[1] . '-' . bin2hex(random_bytes(4));
         return [
-            ['label' => "Download PHP $m[1] (static-php.dev)", 'argv' => [...Proc::PhpArgv(), dirname(__DIR__) . '/bin/fetch-php.php', $url, $dir]],
+            ['label' => "Download PHP $m[1] (static-php.dev)", 'argv' => Proc::Script(dirname(__DIR__) . '/bin/fetch-php.php', $url, $dir)],
             ['label' => 'Add it as a runtime to bundle', 'argv' => [$exe, 'runtime', 'import', "$dir/runtime", '--name', "php-$m[1]-static"]],
             ['label' => 'Tidy up', 'argv' => ['rm', '-rf', '--', $dir]],
         ];
@@ -190,7 +190,7 @@ final class Runtimes
                 return [['label' => "Import $base", 'argv' => [$exe, 'runtime', 'import', $source, ...$named]]];
             $dir = $tmp . '/import-' . bin2hex(random_bytes(4));
             return [
-                ['label' => "Make $base a runtime", 'argv' => [...Proc::PhpArgv(), dirname(__DIR__) . '/bin/fetch-php.php', $source, $dir]],
+                ['label' => "Make $base a runtime", 'argv' => Proc::Script(dirname(__DIR__) . '/bin/fetch-php.php', $source, $dir)],
                 ['label' => 'Add it as a runtime to bundle', 'argv' => [$exe, 'runtime', 'import', "$dir/runtime", ...$named]],
                 ['label' => 'Tidy up', 'argv' => ['rm', '-rf', '--', $dir]],
             ];
@@ -201,7 +201,7 @@ final class Runtimes
             {
                 $dir = $tmp . '/import-' . bin2hex(random_bytes(4));
                 return [
-                    ['label' => "Make $base a runtime", 'argv' => [...Proc::PhpArgv(), dirname(__DIR__) . '/bin/fetch-php.php', $source, $dir]],
+                    ['label' => "Make $base a runtime", 'argv' => Proc::Script(dirname(__DIR__) . '/bin/fetch-php.php', $source, $dir)],
                     ['label' => 'Add it as a runtime to bundle', 'argv' => [$exe, 'runtime', 'import', "$dir/runtime", ...$named]],
                     ['label' => 'Tidy up', 'argv' => ['rm', '-rf', '--', $dir]],
                 ];

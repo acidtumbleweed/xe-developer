@@ -36,7 +36,7 @@ final class Jobs
         touch("$this->dir/$id.log");
         $runner = dirname(__DIR__) . '/bin/job.php';
         $setsid = Proc::Which('setsid');
-        $argv = $setsid ? [$setsid, '-f', ...Proc::PhpArgv(), $runner, "$this->dir/$id.json"] : [...Proc::PhpArgv(), $runner, "$this->dir/$id.json"];
+        $argv = $setsid ? [$setsid, '-f', ...Proc::Script($runner, "$this->dir/$id.json")] : Proc::Script($runner, "$this->dir/$id.json");
         $io = [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', "$this->dir/$id.log", 'a']];
         $p = proc_open($argv, $io, $pipes, null, Proc::Env());
         if (!is_resource($p))
