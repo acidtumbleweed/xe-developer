@@ -1,0 +1,106 @@
+<layout title="xe-developer" script="home" page="home-page">
+<div class="app">
+    <sidebar sidebar="{sidebar}" />
+    <main class="main">
+        <header class="page-head">
+            <h1>Setup</h1>
+            <p class="muted">What making phpxe-desktop apps needs on this computer, and the apps you're working on.</p>
+        </header>
+
+        <div class="content">
+            <section class="card tool-card" data-tool>
+                <div class="card-head">
+                    <h2>phpxe-desktop</h2>
+                    <if cond="{tool[installed]}">
+                        <span class="pill ok">{tool[version]}</span>
+                    <else />
+                        <span class="pill bad">Not installed</span>
+                    </if>
+                </div>
+                <if cond="{tool[installed]}">
+                    <p class="muted">The command that runs and builds your apps: <code>{tool[short]}</code></p>
+                    <p class="release" data-release>
+                        <if cond="{tool[updateAvailable]}">
+                            <strong class="good">phpxe-desktop {tool[latest][version]} is out</strong> ({tool[latest][published]}).
+                        <elseif cond="{tool[latest][version]}" />
+                            That's the newest (the latest release is {tool[latest][version]}).
+                        <else />
+                            <span class="muted">Checking for a newer release…</span>
+                        </if>
+                    </p>
+                    <div class="buttons">
+                        <if cond="{tool[updateAvailable]}"><button type="button" class="primary" data-tool-update>Update to {tool[latest][version]}</button></if>
+                        <button type="button" data-tool-check>Check for updates</button>
+                        <button type="button" data-tool-doctor title="phpxe-desktop doctor: is everything in place?">Doctor</button>
+                        <if cond="{tool[latest][url]}"><a class="button" href="{tool[latest][url]}" target="_blank" rel="noopener">Release notes</a></if>
+                    </div>
+                    <if cond="{tool[system]}"><p class="note">It's installed for everyone (in /usr/local/bin), so updating it needs <code>sudo phpxe-desktop update</code> in a terminal.</p></if>
+                <else />
+                    <p>phpxe-desktop runs your apps while you work on them and builds them into one file to share. It installs into
+                        <code>~/.local/bin</code> (just for you, no password).</p>
+                    <div class="buttons">
+                        <button type="button" class="primary" data-tool-install>Install phpxe-desktop</button>
+                        <button type="button" data-tool-check>Look again</button>
+                    </div>
+                </if>
+            </section>
+
+            <section class="card">
+                <div class="card-head"><h2>Also needed</h2></div>
+                <ul class="requirements">
+                    <foreach collection="{requirements}" as="r">
+                        <li class:ok="{r[ok]}" data-requirement="{r[key]}">
+                            <span class="req-mark" class:optional="{r[optional]}" aria-hidden="true"><if cond="{r[ok]}">✓<elseif cond="{r[optional]}" />–<else />✗</if></span>
+                            <span class="req-text">
+                                <strong>{r[label]}</strong>
+                                <if cond="{r[ok]}"><span class="muted">{r[version]} · {r[path]}</span><elseif cond="{r[optional]}" /><span class="muted">Not installed</span><else /><span class="bad">Not found</span></if>
+                                <span class="muted small">{r[why]}</span>
+                            </span>
+                        </li>
+                    </foreach>
+                </ul>
+                <details class="help">
+                    <summary>How to install what's missing (Ubuntu, Debian)</summary>
+                    <pre class="copy">sudo apt install php-cli php-sqlite3 php-mbstring php-xml php-zip php-gd php-curl composer git gh</pre>
+                    <p class="muted small">Then press <em>Look again</em> above. On Fedora: <code>sudo dnf install php-cli php-pdo php-mbstring php-xml php-gd composer git</code>.</p>
+                </details>
+            </section>
+
+            <section class="card wide">
+                <div class="card-head">
+                    <h2>Your apps</h2>
+                    <span class="buttons">
+                        <a class="button primary" href="/new">＋ New app</a>
+                        <button type="button" data-open-app>Open a folder…</button>
+                    </span>
+                </div>
+                <div class="app-grid">
+                    <foreach collection="{apps}" as="app">
+                        <a class="app-card" href="{app[url]}">
+                            <span class="app-icon"><if cond="{app[icon]}"><img src="{app[icon]}" alt=""><elseif cond="{app[isXepress]}" />📰<else />▢</if></span>
+                            <span class="app-card-text">
+                                <strong>{app[name]}</strong>
+                                <span class="muted small">{app[short]}</span>
+                                <span class="tags">
+                                    <if cond="{app[isXepress]}"><span class="tag">xepress</span></if>
+                                    <if cond="{app[version]}"><span class="tag">{app[version]}</span></if>
+                                    <if not cond="{app[installed]}"><span class="tag warn">packages not installed</span></if>
+                                </span>
+                            </span>
+                        </a>
+                    <else />
+                        <p class="muted">No apps yet: start one with <a href="/new">New app</a>, or open a folder with a phpxe-desktop.json.</p>
+                    </foreach>
+                </div>
+            </section>
+
+            <section class="card wide">
+                <div class="card-head"><h2>Recent jobs</h2></div>
+                <job-list jobs="{jobs}" />
+                <if not cond="{jobs}"><p class="muted">Installs, builds and runs show up here.</p></if>
+            </section>
+        </div>
+        <job-console />
+    </main>
+</div>
+</layout>

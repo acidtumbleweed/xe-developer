@@ -1,0 +1,765 @@
+<?php
+
+/*
+ * xe-developer's front controller: every request that isn't a file in public/ comes here.
+ *
+ *   GET  /            Setup (phpxe-desktop, PHP, Composer, Git) and your apps
+ *   GET  /new         a new app (Hello, To-do, xepress)
+ *   GET  /project     one app (?p=<folder>): run, build, doctor, packages, plugins, jobs
+ *   GET  /edit        its files in the editor (?p=<folder>&f=<file>)
+ *   GET  /api/…       tool status, jobs, files, plugins     POST /api/…  everything that changes something
+ *
+ * Every POST must carry the X-Xe-Developer header (a page elsewhere can't send it without asking first), and only
+ * requests to 127.0.0.1/localhost are answered: this app runs programs. Every ?p= must be one of your apps.
+ */
+
+use Acidtumbleweed\Phpxe\Assembly\AssemblyLoader;
+use Acidtumbleweed\Phpxe\Assembly\Pipeline\Import\PhpImporter;
+use Phpxe\Desktop\Desktop;
+use XeDeveloper\ConflictException;
+use XeDeveloper\Git;
+use XeDeveloper\Marketplace;
+use XeDeveloper\Runtimes;
+use XeDeveloper\GitHub;
+use XeDeveloper\Terminals;
+use XeDeveloper\Jobs;
+use XeDeveloper\Plugins;
+use XeDeveloper\Projects;
+use XeDeveloper\Proc;
+use XeDeveloper\Store;
+use XeDeveloper\Tool;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+$desktop = Desktop::IsDesktop();
+$dataDir = $desktop ? Desktop::DataDir() : (getenv('XEDEV_DATA') ?: __DIR__ . '/../storage/data');
+@mkdir($dataDir, 0775, true);
+
+$store = new Store("$dataDir/xe-developer.sqlite");
+$jobs = new Jobs("$dataDir/jobs");
+$tool = new Tool($store);
+$terms = new Terminals("$dataDir/terms");
+$market = new Marketplace($store, "$dataDir/cache");
+// Long waits for terminal output need a server answering several requests at once (phpxe-desktop's workers, or
+// PHP_CLI_SERVER_WORKERS with php -S); one that answers one at a time gets quick answers instead.
+$longPoll = $desktop || (int)getenv('PHP_CLI_SERVER_WORKERS') > 1 || getenv('XEDEV_LONG_POLL') === '1';
+
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+
+function json_out(mixed $data, int $status = 200): never
+{
+    http_response_code($status);
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    echo json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+function fail(string $message, int $status = 400): never
+{
+    json_out(['error' => $message], $status);
+}
+
+function body(): array
+{
+    $data = json_decode((string)file_get_contents('php://input'), true);
+    return is_array($data) ? $data : [];
+}
+
+function page(string $name, array $vars): never
+{
+    header('Cache-Control: no-store');
+    $ctx = (new AssemblyLoader(__DIR__ . '/../build', new PhpImporter()))->Context($name);
+    foreach ($vars as $k => $v)
+        $ctx->Set($k, $v);
+    $ctx->Execute();
+    exit;
+}
+
+function link_to(string $route, array $query = []): string
+{
+    return $query ? $route . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986) : $route;
+}
+
+function home_short(string $path): string
+{
+    $home = rtrim((string)getenv('HOME'), '/');
+    return $home !== '' && str_starts_with($path, "$home/") ? '~/' . substr($path, strlen($home) + 1) : $path;
+}
+
+function size_text(int $bytes): string
+{
+    foreach (['B', 'KB', 'MB', 'GB'] as $i => $unit)
+        if ($bytes < 1024 ** ($i + 1) || $unit === 'GB')
+            return ($i ? round($bytes / 1024 ** $i, 1) : $bytes) . " $unit";
+    return "$bytes B";
+}
+
+/** One of your apps (?p= / body p), inspected; else a 404. */
+function project_at(Store $store, ?string $p): array
+{
+    $p = $p === null ? '' : rtrim($p, '/');
+    $project = $p !== '' && in_array($p, $store->Projects(), true) ? Projects::Inspect($p) : null;
+    if ($project === null)
+    {
+        if (str_starts_with($_SERVER['REQUEST_URI'] ?? '', '/api/'))
+            fail('That app isn\'t in your list (or its folder is gone).', 404);
+        header('Location: /');
+        exit;
+    }
+    return $project;
+}
+
+/** The sidebar: your apps (missing folders marked). */
+function sidebar(Store $store, ?string $active, string $page): array
+{
+    $apps = [];
+    foreach ($store->Projects() as $p)
+    {
+        $info = Projects::Inspect($p);
+        $apps[] = [
+            'path' => $p,
+            'name' => $info['name'] ?? basename($p),
+            'detail' => home_short($p),
+            'url' => link_to('/project', ['p' => $p]),
+            'kind' => $info['kind'] ?? 'missing',
+            'missing' => $info === null,
+            'active' => $p === $active,
+        ];
+    }
+    return ['apps' => $apps, 'home' => $page === 'home', 'new' => $page === 'new', 'github' => $page === 'github', 'plugins' => $page === 'plugins', 'runtimes' => $page === 'runtimes'];
+}
+
+function project_view(array $project): array
+{
+    return [
+        'path' => $project['path'],
+        'short' => home_short($project['path']),
+        'name' => $project['name'],
+        'id' => $project['id'],
+        'version' => $project['version'],
+        'description' => $project['description'],
+        'kind' => $project['kind'],
+        'isXepress' => $project['kind'] === 'xepress',
+        'installed' => $project['installed'],
+        'problem' => (string)$project['problem'],
+        'icon' => $project['icon'] ? link_to('/icon', ['p' => $project['path']]) : '',
+        'url' => link_to('/project', ['p' => $project['path']]),
+        'editUrl' => link_to('/edit', ['p' => $project['path']]),
+        'built' => $project['built'] ? $project['built'] + ['sizeText' => size_text($project['built']['size']), 'when' => date('j M Y, H:i', $project['built']['time'])] : null,
+    ];
+}
+
+try
+{
+    // region guards
+
+    $host = strtolower(preg_replace('/:\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
+    if (!in_array($host, ['127.0.0.1', 'localhost', '[::1]', ''], true))
+    {
+        http_response_code(403);
+        exit('xe-developer only answers on this computer.');
+    }
+    if ($method === 'POST' && ($_SERVER['HTTP_X_XE_DEVELOPER'] ?? '') !== '1')
+        fail('Refused: that didn\'t come from xe-developer.', 403);
+
+    // endregion
+
+    // region pages
+
+    if ($method === 'GET' && $path === '/')
+    {
+        $status = $tool->Status();
+        $apps = [];
+        foreach ($store->Projects() as $p)
+            if ($info = Projects::Inspect($p))
+                $apps[] = project_view($info);
+        page('index', [
+            'sidebar' => sidebar($store, null, 'home'),
+            'tool' => $status + ['short' => $status['path'] ? home_short($status['path']) : ''],
+            'requirements' => Tool::Requirements(),
+            'apps' => $apps,
+            'jobs' => $jobs->List(null, 8),
+            'desktop' => $desktop,
+        ]);
+    }
+
+    if ($method === 'GET' && $path === '/new')
+    {
+        $templates = [];
+        foreach (Projects::TEMPLATES as $key => $t)
+            $templates[] = $t + ['key' => $key, 'checked' => $key === 'hello'];
+        $base = $store->Get('new_parent') ?: rtrim((string)getenv('HOME'), '/') . '/Projects';
+        page('new', [
+            'sidebar' => sidebar($store, null, 'new'),
+            'templates' => $templates,
+            'parent' => $base,
+            'toolInstalled' => $tool->Path() !== null,
+            'desktop' => $desktop,
+        ]);
+    }
+
+    if ($method === 'GET' && $path === '/github')
+    {
+        page('github', [
+            'sidebar' => sidebar($store, null, 'github'),
+            'account' => GitHub::Account($store, true),
+            'parent' => $store->Get('new_parent') ?: rtrim((string)getenv('HOME'), '/') . '/Projects',
+            'signIn' => GitHub::SIGN_IN,
+            'signOut' => GitHub::SIGN_OUT,
+            'git' => Git::Available(),
+            'home' => rtrim((string)getenv('HOME'), '/'),
+        ]);
+    }
+
+    if ($method === 'GET' && $path === '/project')
+    {
+        $project = project_at($store, $_GET['p'] ?? null);
+        $store->Opened($project['path']);
+        $running = $jobs->Running('run', $project['path']);
+        page('project', [
+            'sidebar' => sidebar($store, $project['path'], 'project'),
+            'project' => project_view($project),
+            'components' => Projects::Components($project['path']),
+            'plugins' => Plugins::Installed($project['path']),
+            'manifest' => json_encode($project['manifest'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'running' => $running['id'] ?? '',
+            'jobs' => $jobs->List($project['path'], 10),
+            'desktop' => $desktop,
+            'toolInstalled' => $tool->Path() !== null,
+            'githubName' => basename($project['path']),
+        ]);
+    }
+
+    if ($method === 'GET' && $path === '/edit')
+    {
+        $project = project_at($store, $_GET['p'] ?? null);
+        $components = Projects::Components($project['path']);
+        $pluginComponents = [];
+        foreach (Plugins::Installed($project['path']) as $pl)
+            foreach ($pl['components'] as $c)
+                $pluginComponents[] = ['name' => $c, 'plugin' => $pl['name']];
+        page('edit', [
+            'project' => project_view($project),
+            'file' => (string)($_GET['f'] ?? ''),
+            'hints' => json_encode([
+                'components' => array_column($components, 'name'),
+                'plugins' => $pluginComponents,
+            ], JSON_UNESCAPED_SLASHES),
+        ]);
+    }
+
+    if ($method === 'GET' && $path === '/icon')
+    {
+        $project = project_at($store, $_GET['p'] ?? null);
+        $file = $project['icon'] ? Projects::Resolve($project['path'], $project['icon']) : null;
+        if ($file === null || !is_file($file) || !in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), ['png', 'svg', 'jpg', 'jpeg', 'webp'], true))
+        {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: ' . (str_ends_with($file, '.svg') ? 'image/svg+xml' : (mime_content_type($file) ?: 'image/png')));
+        header('Cache-Control: no-cache');
+        readfile($file);
+        exit;
+    }
+
+    // endregion
+
+    // region phpxe-desktop and the tools
+
+    if ($method === 'GET' && $path === '/api/tool')
+        json_out(['tool' => $tool->Status(!empty($_GET['fresh'])), 'requirements' => Tool::Requirements()]);
+
+    if ($method === 'POST' && $path === '/api/tool/install')
+    {
+        if ($j = $jobs->Running('tool'))
+            json_out(['job' => $j['id']]);
+        $steps = $tool->InstallSteps("$dataDir/tmp");
+        json_out(['job' => $jobs->Start('Install phpxe-desktop', $steps, ['kind' => 'tool'])]);
+    }
+
+    if ($method === 'POST' && $path === '/api/tool/update')
+    {
+        if ($j = $jobs->Running('tool'))
+            json_out(['job' => $j['id']]);
+        $steps = $tool->UpdateSteps(!empty(body()['force']));
+        json_out(['job' => $jobs->Start('Update phpxe-desktop', $steps, ['kind' => 'tool'])]);
+    }
+
+    if ($method === 'POST' && $path === '/api/tool/doctor')
+    {
+        $b = body();
+        $exe = $tool->Path() ?? fail('Install phpxe-desktop first.');
+        $project = isset($b['p']) ? project_at($store, $b['p']) : null;
+        $argv = $project ? [$exe, 'doctor', $project['path']] : [$exe, 'doctor'];
+        json_out(['job' => $jobs->Start($project ? "Doctor: {$project['name']}" : 'Doctor', [['label' => 'phpxe-desktop doctor', 'argv' => $argv]],
+            ['kind' => 'doctor', 'project' => $project['path'] ?? null])]);
+    }
+
+    // endregion
+
+    // region apps
+
+    if ($method === 'POST' && $path === '/api/projects/add')
+    {
+        $b = body();
+        $p = rtrim((string)($b['path'] ?? ''), '/');
+        $real = $p !== '' ? realpath($p) : false;
+        if ($real === false || !is_dir($real))
+            fail('That folder isn\'t there.');
+        if (!is_file("$real/phpxe-desktop.json"))
+        {
+            // An xepress checkout becomes an app when asked (make = name + id).
+            if (!empty($b['make']))
+                Projects::MakeDesktop($real, (string)($b['name'] ?? basename($real)), (string)($b['id'] ?? ''));
+            else
+            {
+                $composer = json_decode((string)@file_get_contents("$real/composer.json"), true) ?: [];
+                json_out(['error' => 'That folder has no phpxe-desktop.json, so it isn\'t a phpxe-desktop app.',
+                    'canMake' => ($composer['name'] ?? '') === 'acidtumbleweed/xepress', 'path' => $real,
+                    'suggest' => ['name' => basename($real), 'id' => 'com.example.' . str_replace('-', '', Projects::Slug(basename($real)))]], 400);
+            }
+        }
+        $store->AddProject($real);
+        json_out(['ok' => true, 'url' => link_to('/project', ['p' => $real])]);
+    }
+
+    if ($method === 'POST' && $path === '/api/projects/remove')
+    {
+        $store->RemoveProject(rtrim((string)(body()['path'] ?? ''), '/'));
+        json_out(['ok' => true]);
+    }
+
+    if ($method === 'POST' && $path === '/api/projects/new')
+    {
+        $b = body();
+        $folder = rtrim((string)($b['folder'] ?? ''), '/');
+        $steps = Projects::NewSteps((string)($b['template'] ?? ''), $folder, (string)($b['name'] ?? ''), (string)($b['id'] ?? ''), $tool->Path());
+        $store->Set('new_parent', dirname($folder));
+        $title = 'New app: ' . trim((string)$b['name']);
+        json_out(['job' => $jobs->Start($title, $steps, ['kind' => 'new', 'then' => ['add_project' => $folder]])]);
+    }
+
+    if ($method === 'POST' && in_array($path, ['/api/projects/run', '/api/projects/build', '/api/projects/install', '/api/projects/update-packages'], true))
+    {
+        $project = project_at($store, body()['p'] ?? null);
+        $root = $project['path'];
+        $kind = substr($path, strlen('/api/projects/'));
+        if ($kind === 'run')
+        {
+            if ($j = $jobs->Running('run', $root))
+                json_out(['job' => $j['id'], 'already' => true]);
+            $exe = $tool->Path() ?? fail('Install phpxe-desktop first (Setup).');
+            if (!$project['installed'])
+                fail('Install its packages first (composer install).');
+            $argv = Projects::RunArgv($exe, $root, Projects::Options($store, $root)['run']);
+            json_out(['job' => $jobs->Start("Run {$project['name']}", [['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv]], ['kind' => 'run', 'project' => $root])]);
+        }
+        if ($j = $jobs->Running('build', $root) ?? $jobs->Running('composer', $root))
+            fail('Wait for the job that\'s running in this app to finish.');
+        if ($kind === 'build')
+        {
+            $exe = $tool->Path() ?? fail('Install phpxe-desktop first (Setup).');
+            $o = Projects::Options($store, $root)['build'];
+            $argv = Projects::BuildArgv($exe, $root, $o);
+            $steps = [['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv]];
+            if ($o['install'])
+                $steps[] = ['label' => 'Install it (your applications menu)', 'argv' => [Projects::BuiltFile($project, $o), '--install']];
+            json_out(['job' => $jobs->Start("Build {$project['name']}", $steps, ['kind' => 'build', 'project' => $root])]);
+        }
+        if (Proc::Which('composer') === null)
+            fail('Composer isn\'t installed (see Setup).');
+        $argv = $kind === 'install' ? ['composer', 'install', '--no-progress'] : ['composer', 'update', '--no-progress'];
+        json_out(['job' => $jobs->Start(($kind === 'install' ? 'Install packages: ' : 'Update packages: ') . $project['name'],
+            [['label' => implode(' ', $argv), 'argv' => $argv, 'cwd' => $root], ...Plugins::BuildSteps($project)], ['kind' => 'composer', 'project' => $root])]);
+    }
+
+    if ($method === 'GET' && $path === '/api/projects/options')
+    {
+        $project = project_at($store, $_GET['p'] ?? null);
+        $list = Runtimes::List();
+        json_out([
+            'options' => Projects::Options($store, $project['path']),
+            'manifest' => ['mode' => (string)($project['manifest']['build']['mode'] ?? 'bundled'), 'runtime' => (string)($project['manifest']['build']['runtime'] ?? '')],
+            'runtimes' => array_map(fn($r) => ['name' => $r['name'], 'version' => $r['version'], 'kind' => $r['kind']], $list['bundling']),
+            'name' => $project['name'],
+        ]);
+    }
+
+    if ($method === 'POST' && $path === '/api/projects/options')
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        json_out(['ok' => true, 'options' => Projects::SaveOptions($store, $project, $b)]);
+    }
+
+    if ($method === 'POST' && $path === '/api/open-folder')
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        $target = ($b['what'] ?? '') === 'dist' && is_dir($project['path'] . '/dist') ? $project['path'] . '/dist' : $project['path'];
+        if (!$desktop)
+            json_out(['ok' => false, 'path' => $target]);
+        Desktop::OpenFolder($target);
+        json_out(['ok' => true]);
+    }
+
+    // endregion
+
+    // region jobs
+
+    if ($method === 'GET' && preg_match('~^/api/jobs/([\w\-]+)$~', $path, $m))
+    {
+        $job = $jobs->Get($m[1], max(0, (int)($_GET['from'] ?? 0))) ?? fail('No such job.', 404);
+        // Once it worked: what it was for (a new app joins your list).
+        if ($job['state'] === 'ok' && isset($job['then']['add_project']) && is_file($job['then']['add_project'] . '/phpxe-desktop.json'))
+        {
+            $real = realpath($job['then']['add_project']);
+            if (!in_array($real, $store->Projects(), true))
+                $store->AddProject($real);
+            $job['url'] = link_to('/project', ['p' => $real]);
+        }
+        unset($job['steps']);
+        json_out($job);
+    }
+
+    if ($method === 'GET' && $path === '/api/jobs')
+        json_out(['jobs' => $jobs->List(isset($_GET['p']) ? project_at($store, $_GET['p'])['path'] : null, 15)]);
+
+    if ($method === 'POST' && $path === '/api/jobs/stop')
+        json_out(['ok' => $jobs->Stop((string)(body()['id'] ?? ''))]);
+
+    // endregion
+
+    // region files
+
+    if ($method === 'GET' && $path === '/api/files')
+    {
+        $project = project_at($store, $_GET['p'] ?? null);
+        json_out(['tree' => Projects::Tree($project['path'])]);
+    }
+
+    if ($method === 'GET' && $path === '/api/file')
+    {
+        $project = project_at($store, $_GET['p'] ?? null);
+        try { json_out(Projects::Read($project['path'], (string)($_GET['f'] ?? ''))); }
+        catch (InvalidArgumentException $e) { fail($e->getMessage(), 404); }
+    }
+
+    if ($method === 'POST' && $path === '/api/file')
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        $f = (string)($b['f'] ?? '');
+        try
+        {
+            $mtime = Projects::Write($project['path'], $f, (string)($b['content'] ?? ''), isset($b['mtime']) ? (int)$b['mtime'] : null);
+        }
+        catch (ConflictException $e)
+        {
+            json_out(['error' => $e->getMessage() . ' Reload it, or save again to keep yours.', 'conflict' => true], 409);
+        }
+        // Templates and config: compile now, so a mistake shows straight away.
+        $check = null;
+        if (preg_match('~\.(html|json)$~', $f) && $f !== 'composer.json' && !str_starts_with($f, 'public/'))
+            $check = Projects::Check(Projects::Inspect($project['path']));
+        json_out(['ok' => true, 'mtime' => $mtime, 'check' => $check]);
+    }
+
+    if ($method === 'POST' && $path === '/api/check')
+        json_out(Projects::Check(project_at($store, body()['p'] ?? null)));
+
+    if ($method === 'POST' && in_array($path, ['/api/files/create', '/api/files/rename', '/api/files/delete'], true))
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        match ($path)
+        {
+            '/api/files/create' => Projects::Create($project['path'], (string)($b['f'] ?? ''), !empty($b['folder'])),
+            '/api/files/rename' => Projects::Rename($project['path'], (string)($b['from'] ?? ''), (string)($b['to'] ?? '')),
+            '/api/files/delete' => Projects::Delete($project['path'], (string)($b['f'] ?? '')),
+        };
+        json_out(['ok' => true, 'tree' => Projects::Tree($project['path'])]);
+    }
+
+    // endregion
+
+    // region terminals
+
+    if ($method === 'GET' && $path === '/api/terms')
+        json_out(['terms' => $terms->List(isset($_GET['scope']) ? (string)$_GET['scope'] : null), 'shell' => basename(Terminals::Shell()), 'long' => $longPoll]);
+
+    if ($method === 'POST' && $path === '/api/terms')
+    {
+        $b = body();
+        $project = ($b['p'] ?? '') !== '' ? project_at($store, $b['p']) : null;
+        $cwd = $project['path'] ?? rtrim((string)getenv('HOME'), '/');
+        $n = count($terms->List($project['path'] ?? '')) + 1;
+        json_out($terms->Start($cwd, basename(Terminals::Shell()) . ($n > 1 ? " $n" : ''), $project['path'] ?? '', (int)($b['cols'] ?? 100), (int)($b['rows'] ?? 30)));
+    }
+
+    if (preg_match('~^/api/terms/(t[0-9a-f]+)(?:/(input|resize|close|rename))?$~', $path, $m))
+    {
+        $id = $m[1];
+        $action = $m[2] ?? '';
+        if ($method === 'GET' && $action === '')
+        {
+            $r = $terms->Read($id, max(0, (int)($_GET['from'] ?? 0)), !empty($_GET['wait']) && $longPoll ? 15 : 0);
+            $r['data'] = base64_encode($r['data']);
+            json_out($r);
+        }
+        if ($method === 'POST')
+        {
+            $b = body();
+            match ($action)
+            {
+                'input' => $terms->Write($id, (string)($b['data'] ?? '')),
+                'resize' => $terms->Resize($id, (int)($b['cols'] ?? 80), (int)($b['rows'] ?? 24)),
+                'close' => $terms->Close($id),
+                'rename' => $terms->Rename($id, (string)($b['title'] ?? '')),
+                default => fail('Not found', 404),
+            };
+            json_out(['ok' => true]);
+        }
+    }
+
+    // endregion
+
+    // region git
+
+    if ($method === 'GET' && $path === '/api/git')
+    {
+        $project = project_at($store, $_GET['p'] ?? null);
+        $status = Git::Available() ? Git::Status($project['path']) : ['repo' => false, 'identity' => ['name' => '', 'email' => '']];
+        $status['available'] = Git::Available();
+        if ($status['repo'])
+        {
+            $status['branches'] = Git::Branches($project['path']);
+            $status['log'] = Git::Log($project['path']);
+        }
+        $status['github'] = GitHub::Installed();
+        json_out($status);
+    }
+
+    if ($method === 'GET' && $path === '/api/git/diff')
+    {
+        $project = project_at($store, $_GET['p'] ?? null);
+        json_out(['diff' => Git::Diff($project['path'], (string)($_GET['f'] ?? ''))]);
+    }
+
+    if ($method === 'POST' && preg_match('~^/api/git/(commit|switch|branch|delete-branch|discard|init|identity|pull|push|fetch|publish)$~', $path, $m))
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        $root = $project['path'];
+        if (!Git::Available())
+            fail('Git isn\'t installed (see Setup).');
+        if (in_array($m[1], ['pull', 'push', 'fetch', 'publish'], true))
+        {
+            if ($jobs->Running('git', $root))
+                fail('Wait for the Git job that\'s running in this app to finish.');
+            $steps = match ($m[1])
+            {
+                'pull' => Git::PullSteps($root),
+                'push' => Git::PushSteps($root),
+                'fetch' => Git::FetchSteps($root),
+                'publish' => GitHub::PublishSteps($root, (string)($b['name'] ?? ''), !empty($b['private'])),
+            };
+            json_out(['job' => $jobs->Start(ucfirst($m[1]) . ': ' . $project['name'], $steps, ['kind' => 'git', 'project' => $root], Git::ENV + ['GH_PROMPT_DISABLED' => '1'])]);
+        }
+        $message = match ($m[1])
+        {
+            'commit' => Git::Commit($root, (string)($b['message'] ?? ''), isset($b['files']) && is_array($b['files']) ? array_values($b['files']) : null),
+            'switch' => Git::Switch($root, (string)($b['name'] ?? '')),
+            'branch' => Git::Switch($root, (string)($b['name'] ?? ''), true),
+            'delete-branch' => Git::DeleteBranch($root, (string)($b['name'] ?? ''), !empty($b['force'])),
+            'discard' => (Git::Discard($root, (string)($b['f'] ?? '')) ?? 'Changes thrown away.'),
+            'init' => (Git::Init($root) ?? 'It\'s a Git repository now (branch main).'),
+            'identity' => (Git::SetIdentity($root, (string)($b['name'] ?? ''), (string)($b['email'] ?? '')) ?? 'Saved for all your repositories.'),
+        };
+        json_out(['ok' => true, 'message' => $message]);
+    }
+
+    // endregion
+
+    // region github
+
+    if ($method === 'GET' && $path === '/api/github')
+        json_out(GitHub::Account($store, !empty($_GET['fresh'])));
+
+    if ($method === 'GET' && $path === '/api/github/repos')
+    {
+        $repos = GitHub::Repos();
+        $local = [];
+        foreach ($store->Projects() as $p)
+            foreach (Git::IsRepo($p) ? Git::Status($p)['remotes'] : [] as $r)
+                if ($r['web'])
+                    $local[strtolower(preg_replace('~^https://github\.com/~', '', $r['web']))] = $p;
+        foreach ($repos as &$r)
+            $r['local'] = $local[strtolower($r['name'])] ?? null;
+        unset($r);
+        json_out(['repos' => $repos]);
+    }
+
+    if ($method === 'POST' && $path === '/api/github/clone')
+    {
+        $b = body();
+        $dest = rtrim((string)($b['folder'] ?? ''), '/');
+        $steps = GitHub::CloneSteps((string)($b['repo'] ?? ''), $dest);
+        $store->Set('new_parent', dirname($dest));
+        json_out(['job' => $jobs->Start('Clone ' . trim((string)$b['repo']), $steps, ['kind' => 'clone', 'then' => ['add_project' => $dest]], Git::ENV + ['GH_PROMPT_DISABLED' => '1'])]);
+    }
+
+    // endregion
+
+    // region plugins
+
+    if ($method === 'GET' && $path === '/api/plugins')
+    {
+        $project = project_at($store, $_GET['p'] ?? null);
+        json_out(['installed' => Plugins::Installed($project['path']), 'catalogue' => Plugins::Catalogue($project['path'], $market->Plugins())]);
+    }
+
+    // The marketplace page: every source's plugins, and which of your apps have each.
+    if ($method === 'GET' && $path === '/api/market')
+    {
+        $sources = $market->ReadAll(!empty($_GET['fresh']));
+        $apps = [];
+        $usedBy = [];
+        foreach ($store->Projects() as $p)
+        {
+            $info = Projects::Inspect($p);
+            if ($info === null)
+                continue;
+            $apps[] = ['path' => $p, 'name' => $info['name'] ?? basename($p), 'installed' => is_dir("$p/vendor")];
+            foreach (Plugins::Installed($p) as $pl)
+                $usedBy[$pl['name']][] = ['path' => $p, 'version' => $pl['version'], 'direct' => $pl['direct']];
+        }
+        $plugins = $market->Plugins(false, $sources);
+        $listed = array_flip(array_column($plugins, 'name'));
+        // Plugins your apps have that no source lists (added by hand) still show.
+        foreach ($usedBy as $name => $_)
+            if (!isset($listed[$name]))
+                $plugins[] = Marketplace::Clean(['name' => $name]) + ['source' => 'Your apps', 'sourceUrl' => ''];
+        foreach ($plugins as &$pl)
+            $pl['apps'] = $usedBy[$pl['name']] ?? [];
+        unset($pl);
+        json_out([
+            'plugins' => $plugins,
+            'sources' => array_map(fn($s) => ['url' => $s['url'], 'name' => $s['name'], 'description' => $s['description'], 'homepage' => $s['homepage'], 'count' => count($s['plugins']), 'error' => $s['error'], 'copy' => $s['copy'] ?? false, 'at' => $s['at'] ?? 0, 'packagist' => !empty($s['packagist']), 'default' => in_array($s['url'], Marketplace::DEFAULT_SOURCES, true)], $sources),
+            'packagist' => $market->PackagistOn(),
+            'apps' => $apps,
+            'defaults' => $market->Sources() === Marketplace::DEFAULT_SOURCES,
+        ]);
+    }
+
+    if ($method === 'POST' && preg_match('~^/api/market/sources/(add|remove|up|down|reset|packagist)$~', $path, $m))
+    {
+        $b = body();
+        $url = (string)($b['url'] ?? '');
+        $message = match ($m[1])
+        {
+            'add' => 'Added: it lists ' . count($market->AddSource($url)['plugins']) . ' plugin(s).',
+            'remove' => ($market->RemoveSource($url) ?? 'Removed.'),
+            'up' => ($market->MoveSource($url, -1) ?? ''),
+            'down' => ($market->MoveSource($url, 1) ?? ''),
+            'reset' => ($market->ResetSources() ?? 'Back to the default sources.'),
+            'packagist' => ($market->SetPackagist(!empty($b['on'])) ?? ''),
+        };
+        json_out(['ok' => true, 'message' => $message]);
+    }
+
+    if ($method === 'POST' && in_array($path, ['/api/plugins/add', '/api/plugins/remove'], true))
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        if (Proc::Which('composer') === null)
+            fail('Composer isn\'t installed (see Setup).');
+        if ($jobs->Running('composer', $project['path']))
+            fail('Wait for the Composer job that\'s running in this app to finish.');
+        $name = strtolower(trim((string)($b['name'] ?? '')));
+        $adding = $path === '/api/plugins/add';
+        if ($adding && trim((string)($b['repository'] ?? '')) === '' && ($listed = $market->Find($name)) !== null)
+        {
+            // From a marketplace source: its Git repository and version come from the list.
+            $b['repository'] = $listed['repository'];
+            $b['constraint'] = trim((string)($b['constraint'] ?? '')) ?: $listed['constraint'];
+        }
+        $steps = $adding
+            ? Plugins::AddSteps($project, $name, $b['repository'] ?? null, $b['constraint'] ?? null)
+            : Plugins::RemoveSteps($project, $name);
+        json_out(['job' => $jobs->Start(($adding ? 'Add ' : 'Remove ') . $name . ' · ' . $project['name'], $steps, ['kind' => 'composer', 'project' => $project['path']])]);
+    }
+
+    // region php runtimes
+
+    if ($method === 'GET' && $path === '/runtimes')
+        page('runtimes', ['sidebar' => sidebar($store, null, 'runtimes'), 'toolInstalled' => $tool->Path() !== null, 'arch' => Runtimes::Arch(), 'staticPage' => Runtimes::STATIC_PHP, 'workflow' => Runtimes::WORKFLOW]);
+
+    if ($method === 'GET' && $path === '/api/runtimes')
+    {
+        $list = Runtimes::List();
+        $builds = $store->Get('static_builds');
+        if (!empty($_GET['fresh']) || !is_array($builds) || time() - (int)($builds['at'] ?? 0) > 86400)
+        {
+            $listing = Tool::Fetch(Runtimes::STATIC_PHP);
+            $builds = ['at' => time(), 'list' => $listing === null ? ($builds['list'] ?? []) : Runtimes::StaticBuilds($listing), 'error' => $listing === null ? 'static-php.dev couldn\'t be reached.' : ''];
+            $store->Set('static_builds', $builds);
+        }
+        json_out($list + ['found' => Runtimes::Found($list['system']), 'static' => $builds, 'tool' => $tool->Path() !== null, 'gh' => GitHub::Installed()]);
+    }
+
+    if ($method === 'POST' && preg_match('~^/api/runtimes/(detect|pack|fetch|download|import|remove|default|workflow)$~', $path, $m))
+    {
+        $b = body();
+        $exe = $tool->Path() ?? fail('Install phpxe-desktop first (Setup).');
+        if ($m[1] === 'default')
+        {
+            $name = (string)($b['name'] ?? '');
+            if (!Runtimes::ValidName($name))
+                fail('No such runtime.');
+            $r = Proc::Run([$exe, 'runtime', 'default', $name], null, 30);
+            $r['code'] === 0 ? json_out(['ok' => true, 'message' => trim($r['out'])]) : fail(trim($r['out']));
+        }
+        if ($jobs->Running('runtime'))
+            fail('Wait for the PHP job that\'s running to finish.');
+        $tmp = "$dataDir/tmp";
+        @mkdir($tmp, 0777, true);
+        [$title, $steps] = match ($m[1])
+        {
+            'detect' => ['Find this computer\'s PHPs', Runtimes::DetectSteps($exe)],
+            'pack' => ['Pack ' . ($b['php'] ?? ''), Runtimes::PackSteps($exe, (string)($b['php'] ?? ''), trim((string)($b['name'] ?? '')))],
+            'fetch' => ['Download the official static PHP ' . ($b['minor'] ?? ''), Runtimes::FetchSteps($exe, (string)($b['minor'] ?? ''))],
+            'download' => ['Download PHP from static-php.dev', Runtimes::DownloadSteps($exe, (string)($b['url'] ?? ''), $tmp)],
+            'import' => ['Import a PHP', Runtimes::ImportSteps($exe, trim((string)($b['source'] ?? '')), trim((string)($b['name'] ?? '')), $tmp)],
+            'remove' => ['Remove ' . ($b['name'] ?? ''), Runtimes::RemoveSteps($exe, (string)($b['name'] ?? ''))],
+            'workflow' => ['Build static PHPs on GitHub', GitHub::Installed() ? Runtimes::WorkflowSteps() : fail('Install the GitHub CLI and sign in first (GitHub page).')],
+        };
+        json_out(['job' => $jobs->Start($title, $steps, ['kind' => 'runtime'])]);
+    }
+
+    // endregion
+
+    if ($method === 'GET' && $path === '/plugins')
+        page('plugins', ['sidebar' => sidebar($store, null, 'plugins')]);
+
+    // endregion
+
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo 'Not found';
+}
+catch (InvalidArgumentException $e)
+{
+    fail($e->getMessage());
+}
+catch (Throwable $e)
+{
+    if (str_starts_with($path, '/api/'))
+        fail($e->getMessage(), 500);
+    http_response_code(500);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo 'Something went wrong: ' . $e->getMessage();
+}

@@ -1,0 +1,73 @@
+<layout title="PHP runtimes · xe-developer" script="runtimes" page="runtimes-page">
+<div class="app">
+    <sidebar sidebar="{sidebar}" />
+    <main class="main">
+        <header class="page-head">
+            <h1>PHP runtimes</h1>
+            <p class="muted">The PHP inside your built apps, and the PHPs on this computer they can use instead.</p>
+        </header>
+        <div class="content">
+            <if not cond="{toolInstalled}"><p class="note warn wide">Install phpxe-desktop on <a href="/">Setup</a> first: it keeps the runtimes.</p></if>
+
+            <section class="card wide explain">
+                <div class="explain-item"><strong>Bundled</strong><span class="muted small">A build carries its own PHP: the app runs on any Linux computer, nothing to install. It needs a <em>runtime to bundle</em> (below).</span></div>
+                <div class="explain-item"><strong>This computer's</strong><span class="muted small">Build with mode <code>system</code>: a small file that uses the PHP where it runs (it must have one that fits).</span></div>
+                <div class="explain-item"><strong>Static is best</strong><span class="muted small">A static PHP is one file with its extensions compiled in: it works everywhere. A packed one brings this computer's libraries along.</span></div>
+            </section>
+
+            <section class="card wide">
+                <div class="card-head"><h2>Runtimes to bundle</h2><button type="button" class="icon-button" data-refresh title="Look again">↻</button></div>
+                <ul class="runtime-list" data-bundling><li class="muted">Loading…</li></ul>
+            </section>
+
+            <div class="columns wide">
+                <section class="card">
+                    <div class="card-head"><h2>Download a static PHP</h2></div>
+                    <h3 class="sub">From static-php.dev</h3>
+                    <p class="muted small">Ready-made static PHPs (the "common" set of extensions: curl, gd, intl, mbstring, openssl, pdo_sqlite, sqlite3, zip…) for {arch}.</p>
+                    <div class="row" data-static-row>
+                        <select data-static aria-label="PHP version"><option>Loading…</option></select>
+                        <button type="button" class="primary" data-download>Download and add</button>
+                    </div>
+                    <p class="small" data-static-note></p>
+
+                    <h3 class="sub">phpxe-desktop's own builds</h3>
+                    <p class="muted small">Built by phpxe-desktop's <a href="{workflow}" target="_blank" rel="noopener" data-external>Static PHP workflow</a> with the extensions apps usually need,
+                        published as its "runtimes" release. The workflow has to have run once.</p>
+                    <div class="row">
+                        <select data-minor aria-label="PHP version"><option>8.4</option><option selected>8.3</option></select>
+                        <button type="button" data-fetch>Download and add</button>
+                        <button type="button" class="link-button small" data-workflow title="gh workflow run static-php.yml">Start the workflow on GitHub</button>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <div class="card-head"><h2>Use one you have</h2></div>
+                    <h3 class="sub">Pack this computer's PHP</h3>
+                    <p class="muted small">Copies a PHP installed here with the extensions its php.ini loads and the libraries they need.</p>
+                    <div class="row">
+                        <select data-pack-php aria-label="PHP to pack"></select>
+                        <button type="button" data-pack>Pack it</button>
+                    </div>
+                    <h3 class="sub">Import a file</h3>
+                    <p class="muted small">A runtime <code>.tar.gz</code> or folder, a static-php.dev download, or a static <code>php</code> program.</p>
+                    <form class="row" data-import>
+                        <input type="text" name="source" placeholder="/home/you/Downloads/php-8.3.14-cli-linux-x86_64.tar.gz" spellcheck="false" required aria-label="File">
+                        <button type="button" data-pick-file>Choose…</button>
+                        <input type="text" name="name" class="short" placeholder="name (optional)" spellcheck="false" aria-label="Name">
+                        <button type="submit">Import</button>
+                    </form>
+                </section>
+            </div>
+
+            <section class="card wide">
+                <div class="card-head"><h2>This computer's PHPs</h2><button type="button" data-detect>Find them</button></div>
+                <p class="muted small">For apps built with mode <code>system</code> (and for Run). The default is used when several fit.</p>
+                <ul class="runtime-list" data-system></ul>
+                <div data-found></div>
+            </section>
+        </div>
+        <job-console />
+    </main>
+</div>
+</layout>

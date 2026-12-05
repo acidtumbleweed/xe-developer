@@ -1,0 +1,11 @@
+<ul class="job-list">
+    <foreach collection="{jobs}" as="job">
+        <li>
+            <button type="button" class="job-row" data-show-job="{job[id]}">
+                <span class="state state-{job[state]}">{job[state]}</span>
+                <span class="job-title">{job[title]}</span>
+                <span class="muted job-id">{job[id]}</span>
+            </button>
+        </li>
+    </foreach>
+</ul>

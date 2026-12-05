@@ -1,0 +1,64 @@
+{
+    "format": "phpxe-plugins",
+    "version": 1,
+    "name": "acidtumbleweed",
+    "description": "The plugins made alongside phpxe, phpxe-desktop and xe-developer.",
+    "homepage": "https://github.com/acidtumbleweed",
+    "plugins": [
+        {
+            "name": "acidtumbleweed/phpxe-bulma",
+            "title": "Bulma",
+            "icon": "🅱️",
+            "description": "Bulma CSS as a library of phpxe components: buttons, cards, navbars, forms, tabs, pagination and more, compiled ahead of time. Bulma's stylesheet comes with it (<bulma-stylesheet />).",
+            "repository": "https://github.com/acidtumbleweed/phpxe-bulma",
+            "constraint": "dev-main",
+            "homepage": "https://github.com/acidtumbleweed/phpxe-bulma",
+            "author": "acidtumbleweed",
+            "license": "MIT",
+            "prefix": "bulma-",
+            "tags": [
+                "css",
+                "ui",
+                "forms",
+                "layout"
+            ],
+            "components": [
+                "bulma-box",
+                "bulma-breadcrumb",
+                "bulma-button",
+                "bulma-buttons",
+                "bulma-card",
+                "bulma-checkbox",
+                "bulma-column",
+                "bulma-columns",
+                "bulma-container",
+                "bulma-content",
+                "bulma-field",
+                "bulma-footer",
+                "bulma-hero",
+                "bulma-image",
+                "bulma-input",
+                "bulma-level",
+                "bulma-menu",
+                "bulma-message",
+                "bulma-navbar",
+                "bulma-notification",
+                "bulma-pagination",
+                "bulma-progress",
+                "bulma-section",
+                "bulma-select",
+                "bulma-stylesheet",
+                "bulma-subtitle",
+                "bulma-table",
+                "bulma-tabs",
+                "bulma-tag",
+                "bulma-tags",
+                "bulma-textarea",
+                "bulma-title"
+            ],
+            "requires": {
+                "php": ">=8.2"
+            }
+        }
+    ]
+}

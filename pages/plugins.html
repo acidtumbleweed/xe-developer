@@ -1,0 +1,74 @@
+<layout title="Plugins · xe-developer" script="plugins" page="plugins-page">
+<div class="app">
+    <sidebar sidebar="{sidebar}" />
+    <main class="main">
+        <header class="page-head market-head">
+            <div>
+                <h1>Plugins</h1>
+                <p class="muted">phpxe components others have made, from the sources you choose. Add one to any of your apps.</p>
+            </div>
+            <nav class="tabs" role="tablist">
+                <button type="button" role="tab" data-mtab="browse">Browse</button>
+                <button type="button" role="tab" data-mtab="sources">Sources</button>
+            </nav>
+        </header>
+        <div class="content">
+            <section class="wide market" data-mpanel="browse">
+                <div class="market-tools">
+                    <input type="search" placeholder="Search plugins and components" data-search aria-label="Search">
+                    <select data-source-filter aria-label="Source"><option value="">Every source</option></select>
+                    <select data-app-filter aria-label="App"><option value="">Any app</option><option value="*">In my apps</option></select>
+                    <button type="button" class="icon-button" data-refresh title="Ask every source again">↻</button>
+                </div>
+                <div class="tag-row" data-tags></div>
+                <div class="market-body">
+                    <ul class="market-grid" data-grid><li class="muted">Loading…</li></ul>
+                    <aside class="card market-detail" data-detail hidden></aside>
+                </div>
+            </section>
+
+            <section class="wide" data-mpanel="sources" hidden>
+                <section class="card">
+                    <div class="card-head"><h2>Sources</h2><button type="button" class="link-button small" data-reset-sources>Back to the defaults</button></div>
+                    <p class="muted small">A source is a plugins list (JSON) anyone can host at an https:// address: a file in a GitHub repository works
+                        (its raw address). When two sources list the same plugin, the higher one wins.</p>
+                    <ul class="source-list" data-sources></ul>
+                    <form class="row add-source" data-add-source>
+                        <input type="url" name="url" placeholder="https://raw.githubusercontent.com/you/your-plugins/main/plugins.json" required spellcheck="false" aria-label="Source address">
+                        <button type="submit">Add source</button>
+                    </form>
+                    <label class="check packagist-toggle"><input type="checkbox" data-packagist> Also list Packagist's phpxe plugins (Composer packages of type <code>phpxe-plugin</code>)</label>
+                </section>
+                <section class="card">
+                    <div class="card-head"><h2>Make your own list</h2></div>
+                    <p class="muted small">Put a file like this anywhere reachable over https and add its address above. Only <code>name</code> is required; a
+                        plugin that isn't on Packagist needs its Git <code>repository</code> (and a <code>constraint</code>, like <code>dev-main</code> or <code>^1.0</code>).</p>
+                    <pre class="code small-code">&#123;
+  "format": "phpxe-plugins",
+  "version": 1,
+  "name": "Your name",
+  "description": "What these are",
+  "plugins": [
+    &#123;
+      "name": "you/phpxe-charts",
+      "title": "Charts",
+      "icon": "📈",
+      "description": "Bar, line and pie charts as components.",
+      "repository": "https://github.com/you/phpxe-charts",
+      "constraint": "^1.0",
+      "prefix": "chart-",
+      "components": ["chart-bar", "chart-line", "chart-pie"],
+      "tags": ["charts", "data"],
+      "author": "You",
+      "license": "MIT",
+      "requires": &#123; "php": ">=8.2" }
+    }
+  ]
+}</pre>
+                </section>
+            </section>
+        </div>
+        <job-console />
+    </main>
+</div>
+</layout>

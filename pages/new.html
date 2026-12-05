@@ -1,0 +1,53 @@
+<layout title="New app · xe-developer" script="new" page="new-page">
+<div class="app">
+    <sidebar sidebar="{sidebar}" />
+    <main class="main">
+        <header class="page-head">
+            <h1>New app</h1>
+            <p class="muted">A phpxe-desktop app in a new folder, ready to run.</p>
+        </header>
+        <div class="content">
+            <form class="card wide new-form" data-new-form data-tool="{toolInstalled}">
+                <fieldset class="templates">
+                    <legend>Start from</legend>
+                    <foreach collection="{templates}" as="t">
+                        <label class="template">
+                            <input type="radio" name="template" value="{t[key]}">
+                            <span class="template-icon" aria-hidden="true">{t[icon]}</span>
+                            <span><strong>{t[label]}</strong><span class="muted small">{t[about]}</span></span>
+                        </label>
+                    </foreach>
+                </fieldset>
+
+                <div class="fields">
+                    <label class="field">
+                        <span>Name</span>
+                        <input type="text" name="name" value="My App" maxlength="60" required autocomplete="off">
+                        <span class="muted small">What the window, menus and the built file are called.</span>
+                    </label>
+                    <label class="field">
+                        <span>Id</span>
+                        <input type="text" name="id" value="com.example.myapp" required autocomplete="off" spellcheck="false">
+                        <span class="muted small">Reverse-DNS and unique to this app: where it keeps its data. Don't change it once people use it.</span>
+                    </label>
+                    <div class="field">
+                        <span>Where</span>
+                        <div class="row">
+                            <input type="text" name="parent" value="{parent}" spellcheck="false" aria-label="In this folder">
+                            <span class="slash">/</span>
+                            <input type="text" name="folder" value="my-app" spellcheck="false" aria-label="The app's folder" class="short">
+                            <button type="button" data-choose-parent>Choose…</button>
+                        </div>
+                        <span class="muted small" data-full-path></span>
+                    </div>
+                </div>
+
+                <p class="note" data-xepress-note hidden>This fetches xepress from GitHub with Git, adds a phpxe-desktop.json and runs <code>composer install</code>: a minute or two.</p>
+                <p class="note warn" data-tool-note hidden>Install phpxe-desktop first (on <a href="/">Setup</a>): it makes Hello and To-do apps.</p>
+                <div class="buttons"><button type="submit" class="primary">Create the app</button></div>
+            </form>
+        </div>
+        <job-console />
+    </main>
+</div>
+</layout>

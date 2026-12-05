@@ -1,0 +1,60 @@
+// New app: a template, a name, an id and a folder; then the job that makes it, and its page.
+import { api, toast, watchJob, pickFolder, qs, qsa } from './ui.js';
+
+const form = qs('[data-new-form]');
+const nameIn = form.elements.name;
+const idIn = form.elements.id;
+const parentIn = form.elements.parent;
+const folderIn = form.elements.folder;
+const full = qs('[data-full-path]');
+const hasTool = form.dataset.tool === '1';
+
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'app';
+let idTouched = false;
+let folderTouched = false;
+
+function update() {
+  const s = slug(nameIn.value);
+  if (!idTouched) idIn.value = 'com.example.' + s.replace(/-/g, '');
+  if (!folderTouched) folderIn.value = s;
+  full.textContent = 'It goes in ' + parentIn.value.replace(/\/+$/, '') + '/' + folderIn.value;
+  const template = form.elements.template.value;
+  qs('[data-xepress-note]').hidden = template !== 'xepress';
+  qs('[data-tool-note]').hidden = hasTool || template === 'xepress';
+}
+
+if (!form.elements.template.value) qsa('input[name=template]', form)[0].checked = true;
+nameIn.addEventListener('input', update);
+idIn.addEventListener('input', () => { idTouched = true; });
+folderIn.addEventListener('input', () => { folderTouched = true; update(); });
+parentIn.addEventListener('input', update);
+qsa('input[name=template]', form).forEach((r) => r.addEventListener('change', () => {
+  if (r.value === 'xepress' && nameIn.value === 'My App') { nameIn.value = 'My Site'; }
+  else if (r.value === 'todo' && nameIn.value === 'My App') { nameIn.value = 'To-do'; }
+  update();
+}));
+qs('[data-choose-parent]').addEventListener('click', async () => {
+  const p = await pickFolder('Where the app\'s folder goes', parentIn.value);
+  if (p) { parentIn.value = p; update(); }
+});
+update();
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const button = qs('button[type=submit]', form);
+  button.disabled = true;
+  try {
+    const r = await api('/api/projects/new', {
+      template: form.elements.template.value,
+      name: nameIn.value,
+      id: idIn.value,
+      folder: parentIn.value.replace(/\/+$/, '') + '/' + folderIn.value,
+    });
+    const job = await watchJob(r.job, { nextLabel: 'Open it →' });
+    if (job?.state === 'ok' && job.url) location.href = job.url;
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+});

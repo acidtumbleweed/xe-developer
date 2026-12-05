@@ -1,0 +1,23 @@
+<nav class="sidebar">
+    <a class="brand" href="/"><img src="/icon.png" alt="" width="26" height="26"> xe-developer</a>
+    <a class="nav-link" class:active="{sidebar[home]}" href="/"><span class="nav-icon" aria-hidden="true">⚙</span> Setup</a>
+    <a class="nav-link" class:active="{sidebar[new]}" href="/new"><span class="nav-icon" aria-hidden="true">＋</span> New app</a>
+    <a class="nav-link" class:active="{sidebar[plugins]}" href="/plugins"><span class="nav-icon" aria-hidden="true">⧉</span> Plugins</a>
+    <a class="nav-link" class:active="{sidebar[runtimes]}" href="/runtimes"><span class="nav-icon" aria-hidden="true">⬢</span> PHP runtimes</a>
+    <a class="nav-link" class:active="{sidebar[github]}" href="/github"><span class="nav-icon" aria-hidden="true">⎇</span> GitHub</a>
+
+    <h2>Your apps</h2>
+    <ul class="apps">
+        <foreach collection="{sidebar[apps]}" as="app">
+            <li class="app-link" class:active="{app[active]}" class:missing="{app[missing]}">
+                <a href="{app[url]}" title="{app[path]}">
+                    <span class="nav-icon" aria-hidden="true"><if cond="{app[missing]}">?<elseif cond="{app[kind]}" eq="xepress" />📰<else />▢</if></span>
+                    <span class="app-text"><span class="app-name">{app[name]}</span><span class="app-detail">{app[detail]}</span></span>
+                </a>
+                <if cond="{app[missing]}"><button type="button" class="icon-button" data-forget="{app[path]}" title="Take it off the list (its folder is gone)">✕</button></if>
+            </li>
+        </foreach>
+    </ul>
+    <if not cond="{sidebar[apps]}"><p class="hint">Make a new app, or open one you have.</p></if>
+    <button type="button" class="link-button" data-open-app>Open an app's folder…</button>
+</nav>

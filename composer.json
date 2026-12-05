@@ -1,0 +1,25 @@
+{
+    "name": "acidtumbleweed/xe-developer",
+    "description": "xe-developer: make phpxe-desktop apps. Install and update phpxe-desktop, start new apps (xepress too), manage phpxe plugins and edit components with highlighting.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2",
+        "ext-pdo_sqlite": "*",
+        "acidtumbleweed/phpxe": "dev-main",
+        "acidtumbleweed/phpxe-desktop": "dev-main"
+    },
+    "repositories": [
+        { "type": "vcs", "url": "https://github.com/acidtumbleweed/phpxe" },
+        { "type": "vcs", "url": "https://github.com/acidtumbleweed/phpxe-desktop" }
+    ],
+    "autoload": {
+        "psr-4": { "XeDeveloper\\": "src/" }
+    },
+    "scripts": {
+        "build": "phpxe build pages build --config=phpxe.json --format=php",
+        "test": "php tests/run.php"
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

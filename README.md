@@ -1,0 +1,139 @@
+# xe-developer
+
+A desktop app for making [phpxe-desktop](https://github.com/acidtumbleweed/phpxe-desktop) apps: install and update
+phpxe-desktop, start new apps (including [xepress](https://github.com/acidtumbleweed/xepress) sites), run and build
+them with the options you choose, bundle PHP into them, add plugins from a marketplace, edit components with syntax
+highlighting, use Git and GitHub, and work in a built-in terminal.
+
+It's a phpxe-desktop app itself (PHP + phpxe templates + plain JavaScript, no build step for the scripts).
+
+## Get it
+
+```bash
+gh repo clone acidtumbleweed/xe-developer ~/xe-developer
+```
+
+```bash
+cd ~/xe-developer && composer install
+```
+
+```bash
+phpxe-desktop run
+```
+
+Or build it once and install it in your applications menu:
+
+```bash
+phpxe-desktop build && dist/xe-developer --install
+```
+
+It needs PHP 8.2+ with pdo_sqlite, mbstring and openssl, Composer, Git, and phpxe-desktop (Setup can install that).
+The GitHub CLI (`sudo apt install gh`) is optional: it's what signs you in to GitHub.
+
+### In a browser instead
+
+```bash
+PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8160 -t public
+```
+
+Then open http://127.0.0.1:8160. Several workers let terminals wait for output (long polling); with one, they ask
+every so often instead. Don't pass a router script: static files would stop being served.
+
+## What's in it
+
+| Page | What it does |
+| --- | --- |
+| **Setup** | phpxe-desktop: installed version, newer releases, install / update / doctor; what else is needed (PHP, Composer, Git, gh) |
+| **New app** | A new app from a template (hello, to-do, xepress site) in a folder you choose |
+| **Plugins** | The marketplace: every source's plugins, search, tags, which apps have each, Add / Remove per app; **Sources** tab |
+| **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
+| **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app is added to your list) |
+| **An app** | Run ⚙ and Build ⚙ (with saved options), Edit files, Doctor; tabs Overview, Git, Plugins, Manifest |
+| **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines |
+| **Terminal** | Ctrl+` on any page: real shells docked at the bottom, tabs per app, they keep running between pages |
+
+### Run and Build options
+
+The ⚙ next to Run and Build opens the options, saved per app:
+
+- **Run**: which PHP (this computer's, or a bundling runtime to try the exact PHP a build will carry) and arguments for the app.
+- **Build**: bundled or system PHP, which runtime to bundle, the built file's path, skip the build step, install it
+  afterwards; optionally written into the app's `phpxe-desktop.json` as its defaults. The dialog shows the command it runs.
+
+### PHP runtimes
+
+A **bundled** build carries its own PHP, so it needs a runtime to bundle:
+
+- **static-php.dev**: ready-made static PHPs (one file, extensions compiled in). Pick a version, xe-developer
+  downloads it, makes it a runtime (`bin/fetch-php.php`) and adds it (`phpxe-desktop runtime import`).
+- **phpxe-desktop's own builds**: `phpxe-desktop runtime fetch 8.3`, from phpxe-desktop's "runtimes" release. That
+  release is made by its Static PHP workflow: "Start the workflow on GitHub" runs it once (`gh workflow run`).
+- **Pack this computer's PHP**: `phpxe-desktop runtime pack`, with the extensions its php.ini loads and their libraries.
+- **Import**: a runtime `.tar.gz`/folder, a static-php.dev download, or a static `php` program.
+
+## Plugin marketplace
+
+Plugins come from **sources**: JSON lists anyone can host at an https:// address (a file in a GitHub repository works,
+by its raw address), plus Packagist's packages of type `phpxe-plugin` (can be switched off). The default source is
+[marketplace/plugins.json](marketplace/plugins.json) in this repository, read from GitHub and falling back to the copy
+that comes with xe-developer. When two sources list the same plugin, the higher one wins. Lists are kept for an hour
+(↻ asks again).
+
+```json
+{
+  "format": "phpxe-plugins",
+  "version": 1,
+  "name": "Your name",
+  "description": "What these are",
+  "plugins": [
+    {
+      "name": "you/phpxe-charts",
+      "title": "Charts",
+      "icon": "📈",
+      "description": "Bar, line and pie charts as components.",
+      "repository": "https://github.com/you/phpxe-charts",
+      "constraint": "^1.0",
+      "prefix": "chart-",
+      "components": ["chart-bar", "chart-line", "chart-pie"],
+      "tags": ["charts", "data"],
+      "author": "You",
+      "license": "MIT",
+      "requires": { "php": ">=8.2" }
+    }
+  ]
+}
+```
+
+Only `name` (vendor/package) is required. A plugin that isn't on Packagist needs `repository` (https Git) and a
+`constraint` (`dev-main` when it has no tags). Adding one = `composer config repositories.<x> vcs <repository>` (when
+needed) + `composer require --dev <name>:<constraint>` + the app's build. Entries that don't look right are left out.
+
+To list a new plugin of ours: add it to `marketplace/plugins.json` and push.
+
+## The code
+
+| Where | What |
+| --- | --- |
+| `public/index.php` | The front controller: pages and the JSON API (`/api/…`); POSTs need the `X-Xe-Developer: 1` header and a local Host |
+| `pages/`, `components/` | phpxe templates, compiled into `build/` (`composer build`) |
+| `public/js/` | One module per page + `ui.js` (shared), `terminal.js` (the dock), `git.js` (the Git tab), `editor.js` |
+| `src/Store.php` | SQLite: settings and your apps list |
+| `src/Proc.php` | Running programs (clean environment, `PhpArgv()` for our own PHP scripts, `AppPhp()` for your apps' builds) |
+| `src/Jobs.php`, `bin/job.php` | Background jobs (installs, builds, clones…) with logs the page follows |
+| `src/Terminals.php`, `bin/term.php` | Terminals: a shell in a pseudo-terminal (`script`), output to a file, input from a file, resized with `stty` |
+| `src/Tool.php` | phpxe-desktop itself: version, releases, install/update |
+| `src/Projects.php` | Apps: files, templates, compile checks, Run/Build options |
+| `src/Plugins.php`, `src/Marketplace.php` | Installed plugins; marketplace sources |
+| `src/Runtimes.php`, `bin/fetch-php.php` | PHP runtimes |
+| `src/Git.php`, `src/GitHub.php` | Git (status, commits, branches, pull/push as jobs) and GitHub (through `gh`) |
+
+Data lives in phpxe-desktop's data folder for the app (`~/.local/share/com.acidtumbleweed.xedeveloper`), or
+`$XEDEV_DATA`. `XEDEV_PHPXE_DESKTOP` points at a phpxe-desktop other than the one on your PATH.
+
+## Tests
+
+```bash
+composer test
+```
+
+They run in a temp folder with `HOME` pointed there (your git config, runtimes and apps are never touched).

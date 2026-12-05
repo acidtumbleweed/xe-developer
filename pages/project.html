@@ -1,0 +1,167 @@
+<layout title="{project[name]} · xe-developer" script="project" page="project-page">
+<div class="app" data-project="{project[path]}" data-running="{running}">
+    <sidebar sidebar="{sidebar}" />
+    <main class="main">
+        <header class="page-head project-head">
+            <span class="app-icon big"><if cond="{project[icon]}"><img src="{project[icon]}" alt=""><elseif cond="{project[isXepress]}" />📰<else />▢</if></span>
+            <div class="project-title">
+                <h1>{project[name]} <if cond="{project[version]}"><span class="muted version">{project[version]}</span></if></h1>
+                <p class="muted"><code>{project[id]}</code> · <span title="{project[path]}">{project[short]}</span><if cond="{project[isXepress]}"> · xepress</if></p>
+            </div>
+            <div class="buttons">
+                <span class="split">
+                    <button type="button" class="primary" data-run hidden>▶ Run</button>
+                    <button type="button" class="danger" data-stop hidden>■ Stop</button>
+                    <button type="button" class="split-more" data-options="run" title="Run options">⚙</button>
+                </span>
+                <span class="split">
+                    <button type="button" data-build title="phpxe-desktop build: the whole app as one file">Build</button>
+                    <button type="button" class="split-more" data-options="build" title="Build options">⚙</button>
+                </span>
+                <a class="button" href="{project[editUrl]}">✎ Edit files</a>
+                <button type="button" data-doctor>Doctor</button>
+                <if cond="{desktop}"><button type="button" data-open-folder title="Open its folder">📂</button></if>
+            </div>
+        </header>
+
+        <div class="content">
+            <if cond="{project[problem]}"><p class="note warn wide">{project[problem]}</p></if>
+            <if not cond="{project[installed]}">
+                <div class="note warn wide row-note">
+                    <span>Its packages aren't installed yet (no <code>vendor/</code>): it can't run until they are.</span>
+                    <button type="button" class="primary" data-composer="install">composer install</button>
+                </div>
+            </if>
+            <if not cond="{toolInstalled}"><p class="note warn wide">Install phpxe-desktop on <a href="/">Setup</a> to run and build apps.</p></if>
+
+            <nav class="tabs wide" role="tablist">
+                <button type="button" role="tab" data-tab="overview">Overview</button>
+                <button type="button" role="tab" data-tab="git">Git</button>
+                <button type="button" role="tab" data-tab="plugins">Plugins</button>
+                <button type="button" role="tab" data-tab="manifest">Manifest</button>
+            </nav>
+
+            <section class="tab-panel wide" data-panel="overview">
+                <div class="columns">
+                    <section class="card">
+                        <div class="card-head"><h2>About</h2></div>
+                        <if cond="{project[description]}"><p>{project[description]}</p><else /><p class="muted">No description in phpxe-desktop.json.</p></if>
+                        <if cond="{project[built]}">
+                            <p>Last build: <strong>{project[built][name]}</strong> ({project[built][sizeText]}, {project[built][when]})
+                                <if cond="{desktop}"><button type="button" class="link-button" data-open-folder="dist">Show it</button></if></p>
+                        <else />
+                            <p class="muted">Not built yet: Build makes <code>dist/{project[name]}</code>, one file to share.</p>
+                        </if>
+                        <div class="buttons">
+                            <button type="button" data-composer="install">composer install</button>
+                            <button type="button" data-composer="update-packages" title="composer update: newer versions of its packages (phpxe, plugins…)">composer update</button>
+                            <button type="button" class="link-button danger-text" data-forget-project>Take off the list</button>
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head"><h2>Components</h2><span class="muted small">click one to edit it</span></div>
+                        <ul class="chips">
+                            <foreach collection="{components}" as="c">
+                                <li><a class="chip" href="{project[editUrl]}&amp;f={c[path]}" title="{c[path]}">&lt;{c[name]}&gt;</a></li>
+                            <else />
+                                <li class="muted">None yet: add .html files to components/.</li>
+                            </foreach>
+                        </ul>
+                        <if cond="{plugins}">
+                            <h3>From plugins</h3>
+                            <foreach collection="{plugins}" as="pl">
+                                <p class="muted small">{pl[name]}</p>
+                                <ul class="chips"><foreach collection="{pl[components]}" as="c"><li><span class="chip plugin">&lt;{c}&gt;</span></li></foreach></ul>
+                            </foreach>
+                        </if>
+                    </section>
+                </div>
+
+                <section class="card">
+                    <div class="card-head"><h2>Jobs</h2></div>
+                    <job-list jobs="{jobs}" />
+                    <if not cond="{jobs}"><p class="muted">Runs, builds and Composer show up here.</p></if>
+                </section>
+            </section>
+
+            <section class="tab-panel wide" data-panel="git" data-github-name="{githubName}" hidden>
+                <div data-git><p class="muted">Loading…</p></div>
+            </section>
+
+            <section class="tab-panel wide" data-panel="plugins" hidden>
+                <section class="card">
+                    <div class="card-head"><h2>Installed</h2></div>
+                    <div data-installed><p class="muted">Loading…</p></div>
+                </section>
+                <section class="card">
+                    <div class="card-head"><h2>Add a plugin</h2></div>
+                    <p class="muted small">A phpxe plugin is a Composer package of components (like <code>&lt;bulma-button&gt;</code>). It's added as a dev
+                        dependency: <code>phpxe build</code> bundles what it needs, so your built app doesn't carry it.</p>
+                    <div data-catalogue><p class="muted">Loading…</p></div>
+                    <form class="add-plugin" data-add-plugin>
+                        <h3>Another one</h3>
+                        <div class="row">
+                            <input type="text" name="name" placeholder="vendor/package" required spellcheck="false" aria-label="Package">
+                            <input type="text" name="repository" placeholder="Git address (if it's not on Packagist)" spellcheck="false" aria-label="Git repository">
+                            <input type="text" name="constraint" placeholder="version (optional)" spellcheck="false" class="short" aria-label="Version">
+                            <button type="submit">Add</button>
+                        </div>
+                    </form>
+                </section>
+            </section>
+
+            <section class="tab-panel wide" data-panel="manifest" hidden>
+                <section class="card">
+                    <div class="card-head"><h2>phpxe-desktop.json</h2><a class="button small" href="{project[editUrl]}&amp;f=phpxe-desktop.json">✎ Edit</a></div>
+                    <pre class="code">{manifest}</pre>
+                </section>
+            </section>
+        </div>
+        <dialog class="options-dialog" data-options-dialog>
+            <form method="dialog" data-options-form>
+                <div class="card-head"><h2 data-options-title>Options</h2><button type="button" class="icon-button" data-options-close title="Close">✕</button></div>
+                <div data-run-fields>
+                    <label class="field">
+                        <span>PHP</span>
+                        <select name="runRuntime" data-runtime-select></select>
+                        <span class="muted small">Run normally uses this computer's PHP. Pick a bundling runtime to try the app with the exact PHP a build puts inside.</span>
+                    </label>
+                    <label class="field">
+                        <span>Arguments for the app</span>
+                        <input type="text" name="runArgs" spellcheck="false" placeholder="--example value">
+                        <span class="muted small">Passed to the app (PHP reads them from <code>PHPXE_ARGS</code>).</span>
+                    </label>
+                </div>
+                <div data-build-fields>
+                    <fieldset class="field">
+                        <legend>PHP in the built file</legend>
+                        <label class="check"><input type="radio" name="mode" value=""> As phpxe-desktop.json says: <span data-manifest-mode></span></label>
+                        <label class="check"><input type="radio" name="mode" value="bundled"> Bundled: PHP goes inside (runs anywhere; bigger)</label>
+                        <label class="check"><input type="radio" name="mode" value="system"> This computer's: uses the PHP where it runs (small; needs PHP there)</label>
+                    </fieldset>
+                    <label class="field" data-build-runtime>
+                        <span>PHP to bundle</span>
+                        <select name="buildRuntime" data-runtime-select></select>
+                        <span class="muted small">Manage these on <a href="/runtimes">PHP runtimes</a>: download one, or pack this computer's.</span>
+                    </label>
+                    <label class="field">
+                        <span>Built file</span>
+                        <input type="text" name="out" spellcheck="false" placeholder="dist/…">
+                        <span class="muted small">Inside the app, or a full path. Empty: <code data-default-out></code>.</span>
+                    </label>
+                    <label class="check"><input type="checkbox" name="skipBefore"> Skip its build step (build.before) — it's already built</label>
+                    <label class="check"><input type="checkbox" name="install"> Install it afterwards (your applications menu)</label>
+                    <label class="check"><input type="checkbox" name="saveToManifest"> Also make the PHP choice the app's own (phpxe-desktop.json)</label>
+                </div>
+                <p class="muted small mono command-preview" data-command-preview></p>
+                <div class="buttons">
+                    <button type="submit" class="primary" value="go" data-options-go>Save and run</button>
+                    <button type="submit" value="save">Save</button>
+                </div>
+            </form>
+        </dialog>
+        <job-console />
+    </main>
+</div>
+</layout>

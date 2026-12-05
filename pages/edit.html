@@ -1,0 +1,37 @@
+<layout title="{project[name]} · Files · xe-developer" script="editor" page="editor-page">
+<div class="ide" data-project="{project[path]}" data-file="{file}" data-hints="{hints}" data-xepress="{project[isXepress]}">
+    <header class="ide-bar">
+        <a class="button" href="{project[url]}" title="Back to {project[name]}">← {project[name]}</a>
+        <div class="ide-title"><strong data-file-name>No file open</strong><span class="muted small" data-file-path></span></div>
+        <span class="save-state muted" data-save-state aria-live="polite"></span>
+        <button type="button" data-check title="Compile the templates now">Check</button>
+        <button type="button" class="primary" data-save title="Ctrl+S" disabled>Save</button>
+    </header>
+
+    <aside class="files">
+        <div class="files-bar">
+            <span class="files-label">Files</span>
+            <button type="button" class="icon-button" data-new-file title="New file">＋</button>
+            <button type="button" class="icon-button" data-new-folder title="New folder">⊞</button>
+            <button type="button" class="icon-button" data-refresh title="Refresh">↻</button>
+        </div>
+        <input type="search" class="files-filter" placeholder="Find a file…" data-filter aria-label="Find a file">
+        <div class="tree" data-tree role="tree"><p class="muted small">Loading…</p></div>
+        <details class="palette" open>
+            <summary>Components <span class="muted small">(click to insert)</span></summary>
+            <div data-palette></div>
+        </details>
+    </aside>
+
+    <section class="code-area">
+        <div class="tabs-strip" data-open-tabs></div>
+        <div class="code-host" data-code-host>
+            <div class="code-empty muted">Open a file from the list. <span class="small">Ctrl+S saves, Ctrl+P finds a file, Ctrl+F searches inside it, Ctrl+Space suggests a component.</span></div>
+        </div>
+        <section class="problems" data-problems hidden>
+            <header><strong data-problems-title>Problems</strong><button type="button" class="icon-button" data-problems-close title="Hide">✕</button></header>
+            <pre data-problems-out></pre>
+        </section>
+    </section>
+</div>
+</layout>

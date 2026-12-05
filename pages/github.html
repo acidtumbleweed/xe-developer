@@ -1,0 +1,67 @@
+<layout title="GitHub · xe-developer" script="github" page="github-page">
+<div class="app" data-sign-in="{signIn}" data-sign-out="{signOut}" data-parent="{parent}" data-home="{home}">
+    <sidebar sidebar="{sidebar}" />
+    <main class="main">
+        <header class="page-head">
+            <h1>GitHub</h1>
+            <p class="muted">Sign in once: cloning, pulling and pushing use it (here and in the terminal).</p>
+        </header>
+        <div class="content">
+            <section class="card wide account-card">
+                <if not cond="{account[installed]}">
+                    <div>
+                        <h2>The GitHub CLI isn't installed</h2>
+                        <p class="muted">xe-developer talks to GitHub through <code>gh</code>, GitHub's own command-line tool. On Ubuntu:</p>
+                        <pre class="code">sudo apt install gh</pre>
+                        <p class="muted small">Then reload this page. Without it you can still clone public repositories by their address below.</p>
+                    </div>
+                <elseif cond="{account[signedIn]}" />
+                    <img class="avatar" src="{account[avatar]}" alt="" width="56" height="56">
+                    <div class="account-text">
+                        <h2>{account[login]}</h2>
+                        <p class="muted"><if cond="{account[name]}">{account[name]} · </if><a href="{account[url]}" target="_blank" rel="noopener" data-external>{account[url]}</a></p>
+                    </div>
+                    <div class="buttons"><button type="button" data-sign-out-btn>Sign out</button></div>
+                <else />
+                    <div class="account-text">
+                        <h2>Not signed in</h2>
+                        <p class="muted">Sign in opens a terminal below: it shows a one-time code, then your browser opens github.com to paste it. Git is set up to use the same sign-in.</p>
+                        <if cond="{account[problem]}"><p class="note warn">{account[problem]}</p></if>
+                    </div>
+                    <div class="buttons">
+                        <button type="button" class="primary" data-sign-in-btn>Sign in to GitHub</button>
+                        <button type="button" data-recheck>I've signed in</button>
+                    </div>
+                </if>
+            </section>
+
+            <section class="card wide">
+                <div class="card-head"><h2>Clone</h2></div>
+                <form class="clone-form" data-clone-form>
+                    <label class="field">
+                        <span>Repository</span>
+                        <input type="text" name="repo" placeholder="owner/name or https://github.com/owner/name.git" spellcheck="false" required>
+                    </label>
+                    <label class="field">
+                        <span>Into</span>
+                        <span class="row"><input type="text" name="parent" value="{parent}" spellcheck="false" required aria-label="Parent folder"><button type="button" data-pick-parent>Choose…</button></span>
+                        <span class="muted small" data-clone-dest></span>
+                    </label>
+                    <div class="buttons"><button type="submit" class="primary">Clone</button></div>
+                </form>
+            </section>
+
+            <if cond="{account[signedIn]}">
+                <section class="card wide">
+                    <div class="card-head"><h2>Your repositories</h2>
+                        <input type="search" class="filter" placeholder="Filter" data-repo-filter aria-label="Filter repositories">
+                        <label class="check small"><input type="checkbox" data-show-archived> Archived</label>
+                    </div>
+                    <ul class="repo-list" data-repos><li class="muted">Loading…</li></ul>
+                </section>
+            </if>
+        </div>
+        <job-console />
+    </main>
+</div>
+</layout>

@@ -1,0 +1,564 @@
+<?php
+
+namespace XeDeveloper;
+
+/**
+ * An app folder: what it is (its phpxe-desktop.json), its files (the editor's tree, reading and saving inside the
+ * folder only), its components, the build check, and the steps that make a new one.
+ */
+final class Projects
+{
+    /** Never shown or edited: dependencies, what builds make, version control. */
+    public const SKIP = ['vendor', 'node_modules', '.git', 'build', 'dist', 'storage', '.idea', '.vscode'];
+    public const TEXT = ['html', 'htm', 'php', 'phtml', 'js', 'mjs', 'css', 'json', 'md', 'txt', 'sh', 'xml', 'svg',
+        'yml', 'yaml', 'ini', 'sql', 'csv', 'gitignore', 'htaccess', 'env', 'lock', 'dist', 'neon', 'toml'];
+    public const MAX_FILES = 5000;
+    public const MAX_EDIT = 2 * 1024 * 1024;
+
+    public const TEMPLATES = [
+        'hello' => ['label' => 'Hello', 'icon' => '👋', 'about' => 'A page and an about page: the smallest app to start from.'],
+        'todo' => ['label' => 'To-do list', 'icon' => '✅', 'about' => 'The guide\'s to-do app: SQLite, forms, file dialogs and notifications.'],
+        'xepress' => ['label' => 'xepress site', 'icon' => '📰', 'about' => 'The xepress CMS as a desktop app: articles, pages, themes and plugins, written on your own computer.'],
+    ];
+
+    public const XEPRESS_REPO = 'https://github.com/acidtumbleweed/xepress';
+
+    /** What a folder holds, or null when it isn't an app (no phpxe-desktop.json). */
+    public static function Inspect(string $root): ?array
+    {
+        $root = rtrim($root, '/');
+        $file = "$root/phpxe-desktop.json";
+        if (!is_file($file))
+            return null;
+        $manifest = json_decode((string)file_get_contents($file), true);
+        $problem = is_array($manifest) ? null : 'phpxe-desktop.json isn\'t valid JSON: ' . json_last_error_msg();
+        $manifest = is_array($manifest) ? $manifest : [];
+        $composer = is_file("$root/composer.json") ? (json_decode((string)file_get_contents("$root/composer.json"), true) ?: []) : [];
+        $xepress = ($composer['name'] ?? '') === 'acidtumbleweed/xepress';
+        $icon = isset($manifest['window']['icon']) && is_file("$root/{$manifest['window']['icon']}") ? $manifest['window']['icon'] : null;
+        return [
+            'path' => $root,
+            'folder' => basename($root),
+            'name' => (string)($manifest['name'] ?? basename($root)),
+            'id' => (string)($manifest['id'] ?? ''),
+            'version' => (string)($manifest['version'] ?? ''),
+            'description' => (string)($manifest['description'] ?? ''),
+            'kind' => $xepress ? 'xepress' : 'app',
+            'icon' => $icon,
+            'installed' => is_dir("$root/vendor"),
+            'phpxe' => is_file("$root/phpxe.json"),
+            'manifest' => $manifest,
+            'problem' => $problem,
+            'git' => is_dir("$root/.git"),
+            'built' => self::Built($root, $manifest),
+        ];
+    }
+
+    /** The newest file in dist/ (what `phpxe-desktop build` made), if any. */
+    public static function Built(string $root, array $manifest = []): ?array
+    {
+        $files = array_filter(glob("$root/dist/*") ?: [], 'is_file');
+        if (!$files)
+            return null;
+        usort($files, fn($a, $b) => filemtime($b) <=> filemtime($a));
+        return ['path' => $files[0], 'name' => basename($files[0]), 'size' => filesize($files[0]), 'time' => filemtime($files[0])];
+    }
+
+    // region files
+
+    /**
+     * The folder's files as a tree: [['name', 'path' (relative), 'dir', 'children'|'ext']], folders first.
+     */
+    public static function Tree(string $root): array
+    {
+        $count = 0;
+        return self::Walk(rtrim($root, '/'), '', $count);
+    }
+
+    private static function Walk(string $root, string $rel, int &$count): array
+    {
+        $dir = $rel === '' ? $root : "$root/$rel";
+        $names = @scandir($dir) ?: [];
+        $dirs = $files = [];
+        foreach ($names as $name)
+        {
+            if ($name === '.' || $name === '..' || $count >= self::MAX_FILES)
+                continue;
+            $path = $rel === '' ? $name : "$rel/$name";
+            if (is_dir("$dir/$name"))
+            {
+                if (in_array($name, self::SKIP, true) || $path === 'public/plugins' || is_link("$dir/$name"))
+                    continue;
+                $count++;
+                $dirs[] = ['name' => $name, 'path' => $path, 'dir' => true, 'children' => self::Walk($root, $path, $count)];
+            }
+            elseif (is_file("$dir/$name"))
+            {
+                $count++;
+                $files[] = ['name' => $name, 'path' => $path, 'dir' => false, 'ext' => self::Ext($name), 'text' => self::IsText($name)];
+            }
+        }
+        $sort = fn($a, $b) => strnatcasecmp($a['name'], $b['name']);
+        usort($dirs, $sort);
+        usort($files, $sort);
+        return [...$dirs, ...$files];
+    }
+
+    public static function Ext(string $name): string
+    {
+        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        return $ext === '' && str_starts_with($name, '.') ? strtolower(substr($name, 1)) : $ext;
+    }
+
+    public static function IsText(string $name): bool
+    {
+        return in_array(self::Ext($name), self::TEXT, true) || in_array($name, ['Makefile', 'LICENSE', 'Dockerfile'], true);
+    }
+
+    /**
+     * A relative path inside the app, made safe: no absolute paths, no "..", nothing inside SKIP folders. Returns the
+     * full path (which needn't exist yet), or null.
+     */
+    public static function Resolve(string $root, string $rel): ?string
+    {
+        $rel = trim(str_replace('\\', '/', $rel), '/');
+        if ($rel === '' || str_contains($rel, "\0"))
+            return null;
+        $parts = explode('/', $rel);
+        foreach ($parts as $p)
+            if ($p === '' || $p === '.' || $p === '..')
+                return null;
+        if (in_array($parts[0], self::SKIP, true))
+            return null;
+        $root = rtrim((string)realpath($root), '/');
+        if ($root === '')
+            return null;
+        $full = "$root/$rel";
+        // What exists of it (the file, or its folder) must really be inside: no symlinks out.
+        $probe = $full;
+        while (!file_exists($probe) && $probe !== $root)
+            $probe = dirname($probe);
+        $real = realpath($probe);
+        return $real !== false && ($real === $root || str_starts_with($real, "$root/")) ? $full : null;
+    }
+
+    /** @return array{path: string, content: string, ext: string, mtime: int} */
+    public static function Read(string $root, string $rel): array
+    {
+        $full = self::Resolve($root, $rel);
+        if ($full === null || !is_file($full))
+            throw new \InvalidArgumentException("$rel isn't a file in this app.");
+        if (!self::IsText(basename($full)))
+            throw new \InvalidArgumentException(basename($full) . ' isn\'t a text file the editor opens.');
+        if (filesize($full) > self::MAX_EDIT)
+            throw new \InvalidArgumentException(basename($full) . ' is too big to edit here.');
+        $content = (string)file_get_contents($full);
+        if (str_contains($content, "\0") || !mb_check_encoding($content, 'UTF-8'))
+            throw new \InvalidArgumentException(basename($full) . ' isn\'t UTF-8 text.');
+        return ['path' => trim($rel, '/'), 'content' => $content, 'ext' => self::Ext($full), 'mtime' => filemtime($full)];
+    }
+
+    /**
+     * Saves a file (written to a temporary name, then renamed). With $mtime, refuses when the file changed on disk
+     * since it was opened (another editor). New files and their folders are made.
+     */
+    public static function Write(string $root, string $rel, string $content, ?int $mtime = null): int
+    {
+        $full = self::Resolve($root, $rel);
+        if ($full === null)
+            throw new \InvalidArgumentException("$rel can't be saved here.");
+        if (!self::IsText(basename($full)))
+            throw new \InvalidArgumentException('Only text files can be saved here.');
+        if (strlen($content) > self::MAX_EDIT)
+            throw new \InvalidArgumentException('That\'s too big to save here.');
+        clearstatcache(true, $full);
+        if ($mtime !== null && is_file($full) && filemtime($full) !== $mtime)
+            throw new ConflictException(basename($full) . ' changed on disk since you opened it.');
+        if (!is_dir(dirname($full)) && !@mkdir(dirname($full), 0775, true))
+            throw new \RuntimeException('Couldn\'t make the folder ' . dirname($rel) . '.');
+        $tmp = dirname($full) . '/.' . basename($full) . '.xe-developer-' . bin2hex(random_bytes(3));
+        if (file_put_contents($tmp, $content) === false)
+            throw new \RuntimeException("Couldn't write $rel.");
+        if (is_file($full))
+            @chmod($tmp, fileperms($full) & 0777);
+        rename($tmp, $full);
+        clearstatcache(true, $full);
+        return filemtime($full);
+    }
+
+    public static function Create(string $root, string $rel, bool $folder): void
+    {
+        $full = self::Resolve($root, $rel);
+        if ($full === null)
+            throw new \InvalidArgumentException('That name can\'t be used here.');
+        if (file_exists($full))
+            throw new \InvalidArgumentException("$rel is already there.");
+        if ($folder)
+        {
+            if (!@mkdir($full, 0775, true))
+                throw new \RuntimeException("Couldn't make $rel.");
+            return;
+        }
+        if (!self::IsText(basename($full)))
+            throw new \InvalidArgumentException('Give it a text file\'s extension, like .html, .php, .css or .js.');
+        self::Write($root, $rel, self::Starter($rel));
+    }
+
+    /** What a new file starts with. */
+    public static function Starter(string $rel): string
+    {
+        $name = pathinfo($rel, PATHINFO_FILENAME);
+        return match (self::Ext($rel))
+        {
+            'html' => str_starts_with($rel, 'pages/')
+                ? "<layout title=\"" . ucfirst(str_replace('-', ' ', $name)) . "\">\n    <h1>" . ucfirst(str_replace('-', ' ', $name)) . "</h1>\n</layout>\n"
+                : "<div class=\"$name\">\n    <children />\n</div>\n",
+            'php' => "<?php\n\n",
+            'json' => "{\n}\n",
+            default => '',
+        };
+    }
+
+    public static function Rename(string $root, string $from, string $to): void
+    {
+        $a = self::Resolve($root, $from);
+        $b = self::Resolve($root, $to);
+        if ($a === null || !file_exists($a) || $b === null)
+            throw new \InvalidArgumentException('That can\'t be renamed to that.');
+        if (file_exists($b))
+            throw new \InvalidArgumentException("$to is already there.");
+        if (!is_dir(dirname($b)))
+            @mkdir(dirname($b), 0775, true);
+        if (!@rename($a, $b))
+            throw new \RuntimeException("Couldn't rename $from.");
+    }
+
+    /** Deletes a file, or an empty folder (never a folder with things in it). */
+    public static function Delete(string $root, string $rel): void
+    {
+        $full = self::Resolve($root, $rel);
+        if ($full === null || !file_exists($full) || in_array(trim($rel, '/'), ['phpxe-desktop.json', 'composer.json'], true))
+            throw new \InvalidArgumentException("$rel can't be deleted here.");
+        if (is_dir($full))
+        {
+            if (count(scandir($full)) > 2)
+                throw new \InvalidArgumentException('Only empty folders can be deleted here: empty it first.');
+            rmdir($full);
+            return;
+        }
+        unlink($full);
+    }
+
+    // endregion
+
+    // region components and building
+
+    /** The app's own components: [['name', 'path' (relative)]]. */
+    public static function Components(string $root): array
+    {
+        $config = is_file("$root/phpxe.json") ? (json_decode((string)file_get_contents("$root/phpxe.json"), true) ?: []) : [];
+        $dirs = [];
+        if (isset($config['componentDirectory']))
+            $dirs[] = trim($config['componentDirectory'], '/');
+        elseif (is_dir("$root/components"))
+            $dirs[] = 'components';
+        // xepress: each theme's components.
+        foreach (glob("$root/themes/*/components", GLOB_ONLYDIR) ?: [] as $d)
+            $dirs[] = substr($d, strlen($root) + 1);
+        $out = [];
+        foreach ($dirs as $d)
+        {
+            if (!is_dir("$root/$d"))
+                continue;
+            $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator("$root/$d", \FilesystemIterator::SKIP_DOTS));
+            foreach ($it as $f)
+                if ($f->getExtension() === 'html')
+                    $out[] = ['name' => $f->getBasename('.html'), 'path' => substr($f->getPathname(), strlen($root) + 1)];
+        }
+        foreach ($config['components'] ?? [] as $name => $def)
+            if (is_array($def))
+                $out[] = ['name' => (string)$name, 'path' => (string)($def['template'] ?? '')];
+        usort($out, fn($a, $b) => strcmp($a['name'], $b['name']));
+        return $out;
+    }
+
+    /** The commands that compile an app's templates (its manifest's dev.run; xepress: bin/xepress build). */
+    public static function BuildCommands(array $project): array
+    {
+        if ($project['kind'] === 'xepress')
+            return [[...Proc::AppPhp(), 'bin/xepress', 'build']];
+        $out = [];
+        foreach ((array)($project['manifest']['dev']['run'] ?? []) as $cmd)
+            if (is_string($cmd) && trim($cmd) !== '')
+                $out[] = Proc::Split($cmd);
+        return $out;
+    }
+
+    /**
+     * Compiles the app now (after a save): ['ok', 'out', 'errors' => [['file', 'line', 'column', 'message']]].
+     * ok null = there's nothing to compile (or packages aren't installed yet).
+     */
+    public static function Check(array $project): array
+    {
+        $root = $project['path'];
+        $commands = self::BuildCommands($project);
+        if ($commands === [])
+            return ['ok' => null, 'out' => 'This app has no build step (dev.run in phpxe-desktop.json).', 'errors' => []];
+        if (!$project['installed'])
+            return ['ok' => null, 'out' => 'Its packages aren\'t installed yet: run composer install (Packages → Install).', 'errors' => []];
+        $out = '';
+        foreach ($commands as $argv)
+        {
+            if (($argv[0] ?? '') === 'php')
+                array_splice($argv, 0, 1, Proc::AppPhp());
+            $r = Proc::Run($argv, $root, 120);
+            $out .= $r['out'];
+            if ($r['code'] !== 0)
+                return ['ok' => false, 'out' => trim($out), 'errors' => self::Errors($out, $root)];
+        }
+        return ['ok' => true, 'out' => trim($out), 'errors' => []];
+    }
+
+    /** "…/components/x.html:12:5" (or "line 12") mentions in compiler output → where. */
+    public static function Errors(string $out, string $root): array
+    {
+        $errors = [];
+        $root = rtrim((string)realpath($root), '/');
+        foreach (explode("\n", $out) as $line)
+        {
+            if (!preg_match('~((?:/|\b)[\w./\-]+\.(?:html|php|json))\)?(?::|, line |\(line )(\d+)(?::(\d+))?~', $line, $m))
+                continue;
+            $file = $m[1];
+            if ($root !== '' && str_starts_with($file, "$root/"))
+                $file = substr($file, strlen($root) + 1);
+            if (str_starts_with($file, '/') || str_starts_with($file, 'vendor/'))
+                continue;
+            $errors[] = ['file' => $file, 'line' => (int)$m[2], 'column' => (int)($m[3] ?? 0), 'message' => trim($line)];
+        }
+        return $errors;
+    }
+
+    // endregion
+
+    // region new apps
+
+    /** "My App" → "my-app" */
+    public static function Slug(string $name): string
+    {
+        $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($name)) ?? '', '-');
+        return $slug === '' ? 'app' : $slug;
+    }
+
+    public static function ValidId(string $id): bool
+    {
+        return (bool)preg_match('/^[A-Za-z0-9_\-]+(\.[A-Za-z0-9_\-]+)+$/', $id);
+    }
+
+    /**
+     * Checks a new app's details and returns the job's steps. $folder = the new app's folder (absolute; it must not
+     * exist, or be empty), $tool = the phpxe-desktop command.
+     */
+    public static function NewSteps(string $template, string $folder, string $name, string $id, ?string $tool): array
+    {
+        if (!isset(self::TEMPLATES[$template]))
+            throw new \InvalidArgumentException('Pick a template.');
+        $name = trim($name);
+        if ($name === '' || mb_strlen($name) > 60 || preg_match('/[\x00-\x1F"\\\\]/', $name))
+            throw new \InvalidArgumentException('Give it a name (up to 60 characters, no quotes).');
+        if (!self::ValidId($id))
+            throw new \InvalidArgumentException('The id is reverse-DNS, like com.yourname.myapp (letters, digits, - and _ between dots).');
+        if (!str_starts_with($folder, '/') || str_contains($folder, "\0") || preg_match('~(^|/)\.\.?(/|$)~', $folder))
+            throw new \InvalidArgumentException('Choose where the app goes (a full path).');
+        $folder = rtrim($folder, '/');
+        $parent = dirname($folder);
+        if (!is_dir($parent))
+            throw new \InvalidArgumentException("$parent isn't there.");
+        if (!is_writable($parent))
+            throw new \InvalidArgumentException("You can't make folders in $parent (it isn't yours).");
+        if (file_exists($folder) && (!is_dir($folder) || count(array_diff(scandir($folder), ['.', '..', '.git'])) > 0))
+            throw new \InvalidArgumentException("$folder already has things in it: pick a new folder.");
+
+        if ($template === 'xepress')
+        {
+            if (Proc::Which('git') === null)
+                throw new \InvalidArgumentException('A new xepress app needs Git: install it first (see Setup).');
+            if (Proc::Which('composer') === null)
+                throw new \InvalidArgumentException('A new xepress app needs Composer: install it first (see Setup).');
+            $clone = file_exists($folder)
+                ? [['label' => 'Fetch xepress', 'argv' => ['git', 'clone', '--depth', '1', self::XEPRESS_REPO, '.'], 'cwd' => $folder]]
+                : [['label' => 'Fetch xepress', 'argv' => ['git', 'clone', '--depth', '1', self::XEPRESS_REPO, $folder]]];
+            return [
+                ...$clone,
+                ['label' => 'Make it a desktop app (phpxe-desktop.json)', 'write' => ['path' => "$folder/phpxe-desktop.json", 'content' => self::XepressManifest($name, $id)]],
+                ['label' => 'composer install', 'argv' => ['composer', 'install', '--no-progress'], 'cwd' => $folder],
+            ];
+        }
+        if ($tool === null)
+            throw new \InvalidArgumentException('Install phpxe-desktop first (Setup).');
+        return [['label' => "phpxe-desktop new ({$template})", 'argv' => [$tool, 'new', $folder, '--template', $template, '--name', $name, '--id', $id]]];
+    }
+
+    /** phpxe-desktop.json for an xepress checkout (phpxe-desktop's examples/xepress, with your name and id). */
+    public static function XepressManifest(string $name, string $id): string
+    {
+        $m = [
+            'id' => $id,
+            'name' => $name,
+            'version' => '0.1.0',
+            'description' => 'An xepress site as a desktop app.',
+            'docroot' => 'public',
+            'entry' => 'public/index.php',
+            'php' => [
+                'version' => '>=8.2',
+                'extensions' => ['pdo_sqlite', 'mbstring', 'json', 'zip', 'gd'],
+                'ini' => ['memory_limit' => '512M', 'upload_max_filesize' => '64M', 'post_max_size' => '64M'],
+                'workers' => 4,
+            ],
+            'window' => ['width' => 1280, 'height' => 860, 'minWidth' => 720, 'minHeight' => 500],
+            'env' => [
+                'XEPRESS_STORAGE' => '{data}/storage',
+                'XEPRESS_UPLOADS' => '{data}/uploads',
+                'XEPRESS_BUILD' => '{data}/build',
+                'XEPRESS_SOURCE' => '{hash}',
+                'XEPRESS_REWRITE' => '1',
+                'XEPRESS_UPDATES' => '0',
+            ],
+            'mounts' => ['/uploads' => '{data}/uploads'],
+            'folders' => ['{data}/storage', '{data}/build'],
+            'build' => [
+                'mode' => 'bundled',
+                'exclude' => ['tests/', 'docs/', 'marketplace/', 'storage/', 'public/uploads/', 'build/', 'sub/', 'deploy.json', '*.md', 'phpunit.xml*', '.github/'],
+            ],
+            'dev' => ['watch' => ['src', 'views', 'themes', 'plugins', 'public/assets'], 'run' => []],
+            'install' => ['categories' => ['Office', 'Development']],
+        ];
+        return json_encode($m, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+    }
+
+    /** An existing xepress checkout (or any PHP folder) made into an app: write phpxe-desktop.json. */
+    public static function MakeDesktop(string $root, string $name, string $id): void
+    {
+        if (is_file("$root/phpxe-desktop.json"))
+            throw new \InvalidArgumentException('It\'s an app already.');
+        $composer = is_file("$root/composer.json") ? (json_decode((string)file_get_contents("$root/composer.json"), true) ?: []) : [];
+        if (($composer['name'] ?? '') !== 'acidtumbleweed/xepress')
+            throw new \InvalidArgumentException('That folder has no phpxe-desktop.json. Pick an app\'s folder, or an xepress checkout to make into one.');
+        if (!self::ValidId($id))
+            throw new \InvalidArgumentException('The id is reverse-DNS, like com.yourname.myapp.');
+        file_put_contents("$root/phpxe-desktop.json", self::XepressManifest($name, $id));
+    }
+
+    // endregion
+
+    // region run and build options
+
+    public const RUN_DEFAULTS = ['runtime' => '', 'args' => ''];
+    public const BUILD_DEFAULTS = ['mode' => '', 'runtime' => '', 'out' => '', 'skipBefore' => false, 'install' => false];
+
+    /** An app's saved Run and Build options (setting options:<path>), with defaults filled in. */
+    public static function Options(Store $store, string $root): array
+    {
+        $o = $store->Get("options:$root");
+        $o = is_array($o) ? $o : [];
+        return [
+            'run' => array_intersect_key(($o['run'] ?? []) + self::RUN_DEFAULTS, self::RUN_DEFAULTS),
+            'build' => array_intersect_key(($o['build'] ?? []) + self::BUILD_DEFAULTS, self::BUILD_DEFAULTS),
+        ];
+    }
+
+    /** Checks and saves them. 'saveToManifest' also writes build.mode/build.runtime into phpxe-desktop.json. */
+    public static function SaveOptions(Store $store, array $project, array $in): array
+    {
+        $root = $project['path'];
+        $run = (array)($in['run'] ?? []);
+        $build = (array)($in['build'] ?? []);
+        $clean = [
+            'run' => [
+                'runtime' => self::RuntimeChoice((string)($run['runtime'] ?? '')),
+                'args' => trim((string)($run['args'] ?? '')),
+            ],
+            'build' => [
+                'mode' => in_array($build['mode'] ?? '', ['', 'bundled', 'system'], true) ? (string)($build['mode'] ?? '') : throw new \InvalidArgumentException('The mode is bundled or system.'),
+                'runtime' => self::RuntimeChoice((string)($build['runtime'] ?? '')),
+                'out' => trim((string)($build['out'] ?? '')),
+                'skipBefore' => !empty($build['skipBefore']),
+                'install' => !empty($build['install']),
+            ],
+        ];
+        if (strlen($clean['run']['args']) > 500)
+            throw new \InvalidArgumentException('That\'s a lot of arguments.');
+        Proc::Split($clean['run']['args']); // must split cleanly
+        $out = $clean['build']['out'];
+        if ($out !== '' && (str_contains($out, "\0") || preg_match('~(^|/)\.\.(/|$)~', $out) || !preg_match('#^[\w./\-~ ]+$#u', $out)))
+            throw new \InvalidArgumentException('Give the built file a plain path (inside the app, or a full path).');
+        $store->Set("options:$root", $clean);
+
+        if (!empty($in['saveToManifest']))
+        {
+            $file = "$root/phpxe-desktop.json";
+            $m = json_decode((string)@file_get_contents($file), true);
+            if (!is_array($m))
+                throw new \InvalidArgumentException('phpxe-desktop.json couldn\'t be read.');
+            $m['build'] = is_array($m['build'] ?? null) ? $m['build'] : [];
+            if ($clean['build']['mode'] !== '')
+                $m['build']['mode'] = $clean['build']['mode'];
+            if ($clean['build']['runtime'] !== '')
+                $m['build']['runtime'] = $clean['build']['runtime'];
+            else
+                unset($m['build']['runtime']);
+            file_put_contents($file, json_encode($m, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+        }
+        return $clean;
+    }
+
+    /** '' (phpxe-desktop chooses), a runtime's name, or a full path to a runtime folder/.tar.gz/php. */
+    private static function RuntimeChoice(string $v): string
+    {
+        $v = trim($v);
+        if ($v === '' || Runtimes::ValidName($v) || (str_starts_with($v, '/') && file_exists($v)))
+            return $v;
+        throw new \InvalidArgumentException("There's no runtime \"$v\".");
+    }
+
+    /** phpxe-desktop run's command line with these options. */
+    public static function RunArgv(string $exe, string $root, array $o): array
+    {
+        $argv = [$exe, 'run', $root];
+        if ($o['runtime'] !== '')
+            array_push($argv, '--runtime', $o['runtime']);
+        $args = Proc::Split($o['args']);
+        if ($args)
+            array_push($argv, ...$args); // the app gets these (after the folder)
+        return $argv;
+    }
+
+    /** Where a build puts the file: -o, else dist/<command> (install.command, else the name in lowercase-with-dashes). */
+    public static function BuiltFile(array $project, array $o): string
+    {
+        $root = $project['path'];
+        if ($o['out'] !== '')
+            return str_starts_with($o['out'], '/') ? $o['out'] : "$root/{$o['out']}";
+        $m = $project['manifest'] ?? [];
+        $command = (string)($m['install']['command'] ?? '');
+        if ($command === '')
+            $command = trim(preg_replace('~[^a-z0-9]+~', '-', strtolower((string)($m['name'] ?? basename($root)))) ?? '', '-');
+        return "$root/dist/$command";
+    }
+
+    /** phpxe-desktop build's command line with these options. */
+    public static function BuildArgv(string $exe, string $root, array $o): array
+    {
+        $argv = [$exe, 'build', $root];
+        if ($o['mode'] !== '')
+            array_push($argv, '--mode', $o['mode']);
+        if ($o['runtime'] !== '' && $o['mode'] !== 'system')
+            array_push($argv, '--runtime', $o['runtime']);
+        if ($o['out'] !== '')
+            array_push($argv, '-o', str_starts_with($o['out'], '/') ? $o['out'] : "$root/{$o['out']}");
+        if ($o['skipBefore'])
+            $argv[] = '--skip-before';
+        return $argv;
+    }
+
+    // endregion
+}

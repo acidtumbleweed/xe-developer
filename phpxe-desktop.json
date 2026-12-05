@@ -1,0 +1,36 @@
+{
+    "id": "com.acidtumbleweed.xedeveloper",
+    "name": "xe-developer",
+    "version": "0.1.0",
+    "description": "Make phpxe-desktop apps: install phpxe-desktop, start new apps, manage plugins, edit components.",
+    "docroot": "public",
+    "entry": "public/index.php",
+    "start": "/",
+    "php": {
+        "version": ">=8.2",
+        "extensions": ["pdo_sqlite", "json", "mbstring", "openssl"],
+        "ini": { "memory_limit": "256M", "post_max_size": "16M", "max_execution_time": "120" },
+        "workers": 8
+    },
+    "window": {
+        "width": 1440,
+        "height": 920,
+        "minWidth": 960,
+        "minHeight": 620,
+        "icon": "icon.png",
+        "background": "#17181b"
+    },
+    "build": {
+        "mode": "bundled",
+        "before": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"],
+        "exclude": ["*.md", "tests/", "pages/", "composer.lock", "storage/"]
+    },
+    "dev": {
+        "watch": ["pages", "components", "src", "public"],
+        "run": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"]
+    },
+    "install": {
+        "prompt": true,
+        "categories": ["Development"]
+    }
+}

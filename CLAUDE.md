@@ -1,0 +1,37 @@
+# xe-developer: notes for Claude
+
+A phpxe-desktop app for making phpxe-desktop apps (README.md has the map). PHP 8.2+, phpxe templates (pages/,
+components/ → build/ by `composer build`), plain JS modules in public/js, SQLite `Store`. No framework.
+
+- **Security**: POSTs need header `X-Xe-Developer: 1` and a local Host (127.0.0.1/localhost/[::1]); file paths go
+  through `Projects::Resolve` (inside the app, no `..`, no SKIP dirs, no symlinks out); `?p=` must be an app in the
+  Store. Never run a shell with user text: programs are argv lists (`Proc::Run`, job steps). The terminal is the one
+  place people type commands, and it's their own shell.
+- **Programs**: `Proc::Env()` = the environment for anything of the user's (PHPXE_* and the bundled PHP's
+  `LD_LIBRARY_PATH`/empty `PHP_INI_SCAN_DIR` removed). Our own PHP scripts (bin/job.php, bin/term.php,
+  bin/fetch-php.php) start with `Proc::PhpArgv()` (a bundled PHP needs its ini, ext dir and libs); an app's own build
+  commands use `Proc::AppPhp()` (the php on PATH). Never `PHP_BINARY` directly.
+- **Jobs** (`Jobs`, bin/job.php): anything slow is a job (steps = argv or `write`), followed by `watchJob()` in
+  ui.js; `kind` + `project` meta stop two at once. A job that should add an app when done: meta `then.add_project`.
+- **Terminals** (`Terminals`, bin/term.php, public/js/terminal.js): `script -qfec $SHELL /dev/null` = a real PTY; output
+  appended to `<id>.out` (trimmed at 8 MB, offset in `.trim`), input appended to `<id>.in`, resize = `stty -F <pts>`.
+  GET /api/terms/{id}?from&wait long-polls only when the server has workers (`$longPoll`: desktop,
+  PHP_CLI_SERVER_WORKERS>1, XEDEV_LONG_POLL=1); data is base64. Per app (scope = project path, '' = home pages).
+  `runInTerminal(cmd)` types a command into a new one (GitHub sign-in uses it).
+- **Git** = `Git` (porcelain v2, `ENV` no prompts/pager/colour); pull/push/fetch/publish are jobs; commit with
+  ticked files = reset + add of those paths only. Tests point HOME at a temp folder: `SetIdentity` writes the GLOBAL
+  git config.
+- **Marketplace** = `Marketplace` (sources = setting `plugin_sources`, `DEFAULT_SOURCES` while unset = this repo's
+  marketplace/plugins.json, falling back to the bundled copy; Packagist toggle `packagist_source`; cache in data/cache
+  `FRESH`). Every entry goes through `Clean()` (names, https repositories, constraints, tags, components); first source
+  wins. A plugin we make = an entry in marketplace/plugins.json. Adding takes repository/constraint from the listing.
+- **Run/Build options** = `Projects::Options/SaveOptions` (setting `options:<path>`), `RunArgv/BuildArgv/BuiltFile`;
+  a new phpxe-desktop flag = a field there + the dialog in pages/project.html + `preview()` in project.js.
+- **Runtimes** = `Runtimes` reads phpxe-desktop's own files (store dir, runtimes.json) and changes them only through
+  `phpxe-desktop runtime …` jobs. Downloads only from `STATIC_PHP` (static-php.dev); bin/fetch-php.php wraps a php into
+  `runtime/{bin/php, runtime.json}` (same format as phpxe-desktop's Static PHP workflow).
+- phpxe templates: a boolean attribute prints "1"/"" (never `checked="{b}"`); a literal `{` is `&#123;`; regexes that
+  contain `~` use `#` as the delimiter.
+- Tests: `composer test` (tests/run.php, must stay green). Browser checks: `PHP_CLI_SERVER_WORKERS=4 php -S
+  127.0.0.1:8160 -t public` (no router script) + Playwright; a real window: `phpxe-desktop build . -o /tmp/x` then
+  xvfb-run + xdotool (answer the install offer first).
