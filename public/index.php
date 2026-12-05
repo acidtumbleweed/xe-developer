@@ -402,7 +402,7 @@ try
         $target = ($b['what'] ?? '') === 'dist' && is_dir($project['path'] . '/dist') ? $project['path'] . '/dist' : $project['path'];
         if (!$desktop)
             json_out(['ok' => false, 'path' => $target]);
-        Desktop::OpenFolder($target);
+        Desktop::OpenExternal($target);
         json_out(['ok' => true]);
     }
 
