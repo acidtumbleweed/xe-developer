@@ -5,7 +5,9 @@
 #   bin/release.sh [version]     version = the tag without "v": must match phpxe-desktop.json's "version"
 #
 # Environment: PHPXE_DESKTOP = the phpxe-desktop program (default: the one on PATH); RUNTIME = a runtime already in
-# phpxe-desktop's store to bundle instead of downloading one; PHP_MINOR = the PHP to download (default 8.3).
+# phpxe-desktop's store to bundle instead of downloading one; PHP_MINOR = the PHP to download (default 8.3);
+# PHPXE_SIGNING_KEY = your signing key (the hex in ~/.config/phpxe-desktop/signing.key): the file gets a .sig.
+# The code is protected as phpxe-desktop.json's build.protect says.
 # Used by .github/workflows/release.yml; works the same on your own computer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -49,4 +51,10 @@ out="dist/release/$command-linux-$arch"
 mkdir -p dist/release
 "$tool" build . --mode bundled --runtime "$runtime" -o "$out"
 (cd dist/release && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
+if [ -n "${PHPXE_SIGNING_KEY:-}" ]; then
+    "$tool" sign "$out" --key env
+else
+    rm -f "$out.sig"
+    echo "Not signed (no PHPXE_SIGNING_KEY)."
+fi
 echo "$name $version: $out"

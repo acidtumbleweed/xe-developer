@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../vendor/autoload.php';
 
-use XeDeveloper\{Git, GitHub, Jobs, Marketplace, Plugins, Proc, Projects, Runtimes, Store, Terminals, Tool};
+use XeDeveloper\{Git, GitHub, Jobs, Marketplace, Plugins, Proc, Projects, Runtimes, Signing, Store, Terminals, Tool};
 
 $tmp = sys_get_temp_dir() . '/xd-tests-' . bin2hex(random_bytes(4));
 mkdir("$tmp/home", 0777, true);
@@ -108,6 +108,8 @@ test('Run and build options become the right command lines', function () use ($t
     same(['/x/phpxe-desktop', 'run', '/a', '--runtime', 'php-8.3-static', '--debug', 'two words'], $run);
     $o = ['mode' => 'system', 'runtime' => 'ignored', 'out' => 'dist/x', 'skipBefore' => true, 'install' => false];
     same(['/x/phpxe-desktop', 'build', '/a', '--mode', 'system', '-o', '/a/dist/x', '--skip-before'], Projects::BuildArgv('/x/phpxe-desktop', '/a', $o));
+    $o = ['mode' => '', 'runtime' => '', 'out' => '', 'skipBefore' => false, 'install' => false, 'protect' => 'pack', 'sign' => true];
+    same(['/x/phpxe-desktop', 'build', '/a', '--protect', 'pack', '--sign', Signing::KeyFile()], Projects::BuildArgv('/x/phpxe-desktop', '/a', $o));
     same('/a/dist/my-app', Projects::BuiltFile(['path' => '/a', 'manifest' => ['name' => 'My App!']], ['out' => '']));
     same('/a/dist/mine', Projects::BuiltFile(['path' => '/a', 'manifest' => ['name' => 'X', 'install' => ['command' => 'mine']]], ['out' => '']));
 });
@@ -119,12 +121,29 @@ test('Options are checked and saved (and can go into the manifest)', function ()
     throws(fn() => Projects::SaveOptions($store, $project, ['build' => ['out' => '../../etc/x']]), 'plain path');
     throws(fn() => Projects::SaveOptions($store, $project, ['build' => ['mode' => 'weird']]));
     throws(fn() => Projects::SaveOptions($store, $project, ['build' => ['runtime' => 'bad name;rm']]));
-    Projects::SaveOptions($store, $project, ['run' => ['args' => '-v'], 'build' => ['mode' => 'bundled', 'runtime' => 'php-8.3-static', 'out' => 'dist/app-x'], 'saveToManifest' => true]);
+    throws(fn() => Projects::SaveOptions($store, $project, ['build' => ['protect' => 'obfuscate']]), 'none, strip or pack');
+    Projects::SaveOptions($store, $project, ['run' => ['args' => '-v'], 'build' => ['mode' => 'bundled', 'runtime' => 'php-8.3-static', 'out' => 'dist/app-x', 'protect' => 'pack', 'sign' => true], 'saveToManifest' => true]);
     $o = Projects::Options($store, "$tmp/app");
     same('-v', $o['run']['args']);
     same('dist/app-x', $o['build']['out']);
     $m = json_decode(file_get_contents("$tmp/app/phpxe-desktop.json"), true);
-    same(['mode' => 'bundled', 'runtime' => 'php-8.3-static'], $m['build']);
+    same(['mode' => 'bundled', 'runtime' => 'php-8.3-static', 'protect' => 'pack'], $m['build']);
+    same(true, $o['build']['sign']);
+});
+
+test('Signing: the key file, its public half, and which phpxe-desktop can sign', function () use ($tmp) {
+    putenv("XDG_CONFIG_HOME=$tmp/config");
+    same("$tmp/config/phpxe-desktop/signing.key", Signing::KeyFile());
+    same(['key' => Signing::KeyFile(), 'exists' => false, 'public' => null], Signing::Info());
+    @mkdir("$tmp/config/phpxe-desktop", 0700, true);
+    file_put_contents(Signing::KeyFile(), str_repeat('ab', 32) . "\n");
+    file_put_contents("$tmp/config/phpxe-desktop/signing.pub", str_repeat('cd', 32) . "\n");
+    same(str_repeat('cd', 32), Signing::Info()['public']);
+    throws(fn() => Signing::Make('/bin/false'), 'already have');
+    same(false, Signing::Supported('0.2.1'));
+    same(true, Signing::Supported('0.3.0'));
+    same(false, Signing::Supported(null));
+    putenv('XDG_CONFIG_HOME');
 });
 
 // endregion

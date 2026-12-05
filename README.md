@@ -52,9 +52,10 @@ offers to add it to their applications menu.
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-`bin/release.sh` is the build step (`RUNTIME=<a stored runtime>` to skip the download). While phpxe-desktop is a
-private repository the workflow needs a repository secret `PHPXE_DESKTOP_TOKEN` (a fine-grained token with read access
-to its contents); people can only download releases of a repository they can see.
+`bin/release.sh` is the build step (`RUNTIME=<a stored runtime>` to skip the download). The code is protected as
+`build.protect` in phpxe-desktop.json says. With a repository secret `PHPXE_SIGNING_KEY` (the hex in
+`~/.config/phpxe-desktop/signing.key`, made with `phpxe-desktop key new`) each file also gets a `.sig`, which
+xe-market checks against the public key in its listing.
 
 ## What's in it
 
@@ -74,7 +75,9 @@ to its contents); people can only download releases of a repository they can see
 The ⚙ next to Run and Build opens the options, saved per app:
 
 - **Run**: which PHP (this computer's, or a bundling runtime to try the exact PHP a build will carry) and arguments for the app.
-- **Build**: bundled or system PHP, which runtime to bundle, the built file's path, skip the build step, install it
+- **Build**: bundled or system PHP, which runtime to bundle, the built file's path, **protect the code** (none, strip,
+  or pack into a phar: see phpxe-desktop's README "Protecting the code"), **sign it** with your key (made there with one
+  click; its public key is shown to copy into a marketplace listing), skip the build step, install it
   afterwards; optionally written into the app's `phpxe-desktop.json` as its defaults. The dialog shows the command it runs.
 
 ### PHP runtimes

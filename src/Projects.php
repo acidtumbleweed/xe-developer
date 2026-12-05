@@ -453,7 +453,9 @@ final class Projects
     // region run and build options
 
     public const RUN_DEFAULTS = ['runtime' => '', 'args' => ''];
-    public const BUILD_DEFAULTS = ['mode' => '', 'runtime' => '', 'out' => '', 'skipBefore' => false, 'install' => false];
+    public const BUILD_DEFAULTS = ['mode' => '', 'runtime' => '', 'out' => '', 'skipBefore' => false, 'install' => false, 'protect' => '', 'sign' => false];
+    /** phpxe-desktop's build.protect ('' = as the app's phpxe-desktop.json says). */
+    public const PROTECT = ['none', 'strip', 'pack'];
 
     /** An app's saved Run and Build options (setting options:<path>), with defaults filled in. */
     public static function Options(Store $store, string $root): array
@@ -483,6 +485,8 @@ final class Projects
                 'out' => trim((string)($build['out'] ?? '')),
                 'skipBefore' => !empty($build['skipBefore']),
                 'install' => !empty($build['install']),
+                'protect' => in_array($build['protect'] ?? '', ['', ...self::PROTECT], true) ? (string)($build['protect'] ?? '') : throw new \InvalidArgumentException('Protect is none, strip or pack.'),
+                'sign' => !empty($build['sign']),
             ],
         ];
         if (strlen($clean['run']['args']) > 500)
@@ -506,6 +510,8 @@ final class Projects
                 $m['build']['runtime'] = $clean['build']['runtime'];
             else
                 unset($m['build']['runtime']);
+            if ($clean['build']['protect'] !== '')
+                $m['build']['protect'] = $clean['build']['protect'];
             file_put_contents($file, json_encode($m, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
         }
         return $clean;
@@ -557,6 +563,10 @@ final class Projects
             array_push($argv, '-o', str_starts_with($o['out'], '/') ? $o['out'] : "$root/{$o['out']}");
         if ($o['skipBefore'])
             $argv[] = '--skip-before';
+        if (($o['protect'] ?? '') !== '')
+            array_push($argv, '--protect', $o['protect']);
+        if (!empty($o['sign']))
+            array_push($argv, '--sign', Signing::KeyFile());
         return $argv;
     }
 

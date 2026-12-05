@@ -1,9 +1,8 @@
 # On a pushed tag v<version> (the same as phpxe-desktop.json's "version"): the app as one file per architecture,
 # carrying its own PHP, attached to a GitHub release. People download it, make it executable and run it.
 #
-# phpxe-desktop is a private repository, so this needs a repository secret PHPXE_DESKTOP_TOKEN: a fine-grained token
-# with read access ("Contents: Read") to acidtumbleweed/phpxe-desktop (and phpxe, if that's ever private). Composer
-# uses it for the phpxe-desktop package and gh to download the launcher. Once phpxe-desktop is public it isn't needed.
+# Repository secret PHPXE_SIGNING_KEY (the hex in ~/.config/phpxe-desktop/signing.key) signs the file (<file>.sig);
+# without it the release is unsigned. PHPXE_DESKTOP_TOKEN is only needed if phpxe-desktop is ever private again.
 name: Release
 
 on:
@@ -44,6 +43,9 @@ jobs:
           composer config -g github-oauth.github.com "$GH_TOKEN"
           composer install --no-dev --no-progress --no-interaction
       - name: Build
+        env:
+          # Your signing key (repository secret): the release gets a .sig that xe-market checks.
+          PHPXE_SIGNING_KEY: ${{ secrets.PHPXE_SIGNING_KEY }}
         run: bin/release.sh "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@v4
         with:

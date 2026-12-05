@@ -150,9 +150,24 @@
                         <input type="text" name="out" spellcheck="false" placeholder="dist/…">
                         <span class="muted small">Inside the app, or a full path. Empty: <code data-default-out></code>.</span>
                     </label>
+                    <label class="field">
+                        <span>Protect the code</span>
+                        <select name="protect">
+                            <option value="" data-manifest-protect>As phpxe-desktop.json says</option>
+                            <option value="none">None: the app's files as they are</option>
+                            <option value="strip">Strip: PHP without comments and layout</option>
+                            <option value="pack">Pack: stripped, inside one compressed phar (no source files on disk)</option>
+                        </select>
+                        <span class="muted small">Pack runs the app from a phar: <code>realpath()</code>, <code>glob()</code> and <code>chdir()</code> don't work on the app's own files there, and its scripts can't be started with <code>php file.php</code>. Try the built file before you hand it out.</span>
+                    </label>
+                    <div class="field">
+                        <label class="check"><input type="checkbox" name="sign"> Sign it with your key</label>
+                        <div class="muted small">Writes a .sig file next to it, so installers (like xe-market) can check it's yours and unchanged.</div>
+                        <div class="muted small" data-signing></div>
+                    </div>
                     <label class="check"><input type="checkbox" name="skipBefore"> Skip its build step (build.before) — it's already built</label>
                     <label class="check"><input type="checkbox" name="install"> Install it afterwards (your applications menu)</label>
-                    <label class="check"><input type="checkbox" name="saveToManifest"> Also make the PHP choice the app's own (phpxe-desktop.json)</label>
+                    <label class="check"><input type="checkbox" name="saveToManifest"> Also make the PHP and Protect choices the app's own (phpxe-desktop.json)</label>
                 </div>
                 <p class="muted small mono command-preview" data-command-preview></p>
                 <div class="buttons">

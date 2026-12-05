@@ -20,6 +20,7 @@ use XeDeveloper\ConflictException;
 use XeDeveloper\Git;
 use XeDeveloper\Marketplace;
 use XeDeveloper\Runtimes;
+use XeDeveloper\Signing;
 use XeDeveloper\GitHub;
 use XeDeveloper\Terminals;
 use XeDeveloper\Jobs;
@@ -363,6 +364,10 @@ try
         {
             $exe = $tool->Path() ?? fail('Install phpxe-desktop first (Setup).');
             $o = Projects::Options($store, $root)['build'];
+            if (($o['protect'] !== '' || $o['sign']) && !Signing::Supported($tool->Version($exe)))
+                fail('Protect and Sign need phpxe-desktop ' . Signing::SINCE . ' or newer (Setup can update it), or turn them off in Build options.');
+            if ($o['sign'] && !Signing::Info()['exists'])
+                fail('There\'s no signing key yet: make one in Build options.');
             $argv = Projects::BuildArgv($exe, $root, $o);
             $steps = [['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv]];
             if ($o['install'])
@@ -385,7 +390,17 @@ try
             'manifest' => ['mode' => (string)($project['manifest']['build']['mode'] ?? 'bundled'), 'runtime' => (string)($project['manifest']['build']['runtime'] ?? '')],
             'runtimes' => array_map(fn($r) => ['name' => $r['name'], 'version' => $r['version'], 'kind' => $r['kind']], $list['bundling']),
             'name' => $project['name'],
+            'protect' => (string)($project['manifest']['build']['protect'] ?? 'none'),
+            'signing' => Signing::Info() + ['supported' => Signing::Supported($tool->Version()), 'since' => Signing::SINCE],
         ]);
+    }
+
+    if ($method === 'POST' && $path === '/api/signing/new')
+    {
+        $exe = $tool->Path() ?? fail('Install phpxe-desktop first (Setup).');
+        if (!Signing::Supported($tool->Version($exe)))
+            fail('Signing needs phpxe-desktop ' . Signing::SINCE . ' or newer (Setup can update it).');
+        json_out(['ok' => true, 'signing' => Signing::Make($exe)]);
     }
 
     if ($method === 'POST' && $path === '/api/projects/options')

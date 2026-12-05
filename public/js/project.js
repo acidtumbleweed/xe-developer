@@ -147,6 +147,39 @@ const oform = qs('[data-options-form]');
 let optionsFor = 'run';
 let optData = null;
 
+// Your signing key (phpxe-desktop's default key file): its public key, or a button to make one.
+function showSigning(s) {
+  const box = qs('[data-signing]');
+  const f = oform.elements;
+  f.protect.disabled = f.sign.disabled = !s.supported;
+  if (!s.supported) {
+    box.innerHTML = `Protect and Sign need phpxe-desktop ${esc(s.since)} or newer: update it on <a href="/">Setup</a>.`;
+    return;
+  }
+  if (!s.exists) {
+    f.sign.disabled = true;
+    f.sign.checked = false;
+    box.innerHTML = `You have no signing key yet. <button type="button" class="small" data-make-key>Make one</button>
+      <br>It goes in <code>${esc(s.key)}</code>: keep it secret and backed up, a lost key can't sign updates people's installs accept.`;
+    box.querySelector('[data-make-key]').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try {
+        const r = await api('/api/signing/new', {});
+        optData.signing = { ...optData.signing, ...r.signing };
+        showSigning(optData.signing);
+        toast('Your signing key is made.');
+      } catch (err) {
+        e.target.disabled = false;
+        toast(err.message, 'error');
+      }
+    });
+    return;
+  }
+  box.innerHTML = `Your public key (publish it where people get your apps, e.g. a marketplace listing):
+    <code class="public-key" title="Click to copy">${esc(s.public || '(missing ' + s.key.replace(/\.key$/, '.pub') + ')')}</code>`;
+  box.querySelector('.public-key').addEventListener('click', () => navigator.clipboard?.writeText(s.public || '').then(() => toast('Copied.')));
+}
+
 function preview() {
   const f = oform.elements;
   const quote = (x) => (/^[\w./=:@-]+$/.test(x) ? x : `'${x}'`);
@@ -162,6 +195,8 @@ function preview() {
     if (f.buildRuntime.value && mode !== 'system') cmd.push('--runtime', f.buildRuntime.value);
     if (f.out.value.trim()) cmd.push('-o', f.out.value.trim());
     if (f.skipBefore.checked) cmd.push('--skip-before');
+    if (f.protect.value) cmd.push('--protect', f.protect.value);
+    if (f.sign.checked) cmd.push('--sign', optData.signing.key.replace(/^\/(home\/[^/]+|root)\//, '~/'));
     const effective = mode || optData.manifest.mode;
     qs('[data-build-runtime]').hidden = effective === 'system';
   }
@@ -195,6 +230,10 @@ async function openOptions(kind) {
   f.out.value = options.build.out;
   f.skipBefore.checked = options.build.skipBefore;
   f.install.checked = options.build.install;
+  f.protect.value = options.build.protect;
+  f.sign.checked = options.build.sign;
+  qs('[data-manifest-protect]').textContent = `As phpxe-desktop.json says (${optData.protect})`;
+  showSigning(optData.signing);
   f.saveToManifest.checked = false;
   preview();
   dialog.showModal();
@@ -212,7 +251,7 @@ oform.addEventListener('submit', async (e) => {
     await api('/api/projects/options', {
       p,
       run: { runtime: f.runRuntime.value, args: f.runArgs.value },
-      build: { mode: f.mode.value, runtime: f.buildRuntime.value, out: f.out.value, skipBefore: f.skipBefore.checked, install: f.install.checked },
+      build: { mode: f.mode.value, runtime: f.buildRuntime.value, out: f.out.value, skipBefore: f.skipBefore.checked, install: f.install.checked, protect: f.protect.value, sign: f.sign.checked },
       saveToManifest: f.saveToManifest.checked,
     });
   } catch (err) {

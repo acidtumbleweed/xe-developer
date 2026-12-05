@@ -27,6 +27,9 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   wins. A plugin we make = an entry in marketplace/plugins.json. Adding takes repository/constraint from the listing.
 - **Run/Build options** = `Projects::Options/SaveOptions` (setting `options:<path>`), `RunArgv/BuildArgv/BuiltFile`;
   a new phpxe-desktop flag = a field there + the dialog in pages/project.html + `preview()` in project.js.
+- **Protect & sign** (Build options): `protect` ('' = the manifest's | none | strip | pack) → `--protect`, `sign` →
+  `--sign Signing::KeyFile()` (phpxe-desktop's default key; `Signing::Make` = `phpxe-desktop key new`, only the .pub is
+  read). Both need phpxe-desktop ≥ `Signing::SINCE` (checked when building, the dialog disables them).
 - **Runtimes** = `Runtimes` reads phpxe-desktop's own files (store dir, runtimes.json) and changes them only through
   `phpxe-desktop runtime …` jobs. Downloads only from `STATIC_PHP` (static-php.dev); bin/fetch-php.php wraps a php into
   `runtime/{bin/php, runtime.json}` (same format as phpxe-desktop's Static PHP workflow).
