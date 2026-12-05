@@ -9,6 +9,8 @@ It's a phpxe-desktop app itself (PHP + phpxe templates + plain JavaScript, no bu
 
 ## Get it
 
+Download `xe-developer-linux-x86_64` from the latest release, `chmod +x` it and run it. Or from the source:
+
 ```bash
 gh repo clone acidtumbleweed/xe-developer ~/xe-developer
 ```
@@ -38,6 +40,21 @@ PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8160 -t public
 
 Then open http://127.0.0.1:8160. Several workers let terminals wait for output (long polling); with one, they ask
 every so often instead. Don't pass a router script: static files would stop being served.
+
+## Releases
+
+Push a tag `v<version>` (the same as `"version"` in phpxe-desktop.json) and GitHub Actions
+(.github/workflows/release.yml) builds `xe-developer-linux-x86_64` and `xe-developer-linux-aarch64`, each carrying its own static PHP
+from static-php.dev, and attaches them to a release. People download one, `chmod +x` it and run it; the first run
+offers to add it to their applications menu.
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+`bin/release.sh` is the build step (`RUNTIME=<a stored runtime>` to skip the download). While phpxe-desktop is a
+private repository the workflow needs a repository secret `PHPXE_DESKTOP_TOKEN` (a fine-grained token with read access
+to its contents); people can only download releases of a repository they can see.
 
 ## What's in it
 
