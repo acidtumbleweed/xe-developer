@@ -45,7 +45,7 @@ every so often instead. Don't pass a router script: static files would stop bein
 
 Push a tag `v<version>` (the same as `"version"` in phpxe-desktop.json) and GitHub Actions
 (.github/workflows/release.yml) builds `xe-developer-linux-x86_64` and `xe-developer-linux-aarch64`, each carrying its own static PHP
-from static-php.dev, and attaches them to a release. People download one, `chmod +x` it and run it; the first run
+(phpxe-desktop's, from its Static PHP workflow: `phpxe-desktop runtime fetch`), and attaches them to a release. People download one, `chmod +x` it and run it; the first run
 offers to add it to their applications menu.
 
 ```bash
