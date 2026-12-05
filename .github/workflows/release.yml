@@ -46,6 +46,8 @@ jobs:
         env:
           # Your signing key (repository secret): the release gets a .sig that xe-market checks.
           PHPXE_SIGNING_KEY: ${{ secrets.PHPXE_SIGNING_KEY }}
+          # Only after a key change: the backup key's endorsement of the new key (a variable: it isn't secret).
+          PHPXE_SIGNING_ENDORSEMENTS: ${{ vars.PHPXE_SIGNING_ENDORSEMENTS }}
         run: bin/release.sh "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@v4
         with:
