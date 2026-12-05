@@ -89,7 +89,7 @@ An app whose `phpxe-desktop.json` says `"kind": "console"` (the **Command-line a
 types `phpxe-desktop run . -- <arguments>` into a new terminal in the app's folder, where it reads, writes and exits
 like any command (Ctrl+C stops it). Build can also make it a plain **PHP script** (`build.mode` script: no launcher,
 run by the PHP where it runs), and installing puts it on your PATH as its command (`install.command`). Its page swaps
-Components and Plugins (pages-only) for how to run it. They need a phpxe-desktop with console apps.
+Components and Plugins (pages-only) for how to run it. They need phpxe-desktop 0.4.0 or newer.
 
 ### PHP runtimes
 

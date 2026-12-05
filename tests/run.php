@@ -132,6 +132,8 @@ test('Command-line apps: arguments after --, a line for the terminal, script mod
     throws(fn() => Projects::SaveOptions($store, ['path' => "$tmp/app"], ['build' => ['mode' => 'script']]), 'bundled or system');
     same(['label' => 'phpxe-desktop new (console)', 'argv' => ['/x/pd', 'new', "$tmp/newcli", '--template', 'console', '--name', 'Cli', '--id', 'com.example.c']],
         Projects::NewSteps('console', "$tmp/newcli", 'Cli', 'com.example.c', '/x/pd')[0]);
+    throws(fn() => Projects::NewSteps('console', "$tmp/newcli", 'Cli', 'com.example.c', '/x/pd', '0.3.1'), 'phpxe-desktop 0.4.0 or newer');
+    same('/x/pd', Projects::NewSteps('console', "$tmp/newcli", 'Cli', 'com.example.c', '/x/pd', '0.4.0')[0]['argv'][0]);
 });
 
 test('Options are checked and saved (and can go into the manifest)', function () use ($tmp) {

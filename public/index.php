@@ -340,7 +340,7 @@ try
     {
         $b = body();
         $folder = rtrim((string)($b['folder'] ?? ''), '/');
-        $steps = Projects::NewSteps((string)($b['template'] ?? ''), $folder, (string)($b['name'] ?? ''), (string)($b['id'] ?? ''), $tool->Path());
+        $steps = Projects::NewSteps((string)($b['template'] ?? ''), $folder, (string)($b['name'] ?? ''), (string)($b['id'] ?? ''), $tool->Path(), $tool->Path() !== null ? $tool->Version() : null);
         $store->Set('new_parent', dirname($folder));
         $title = 'New app: ' . trim((string)$b['name']);
         json_out(['job' => $jobs->Start($title, $steps, ['kind' => 'new', 'then' => ['add_project' => $folder]])]);

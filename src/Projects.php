@@ -17,10 +17,13 @@ final class Projects
 
     public const TEMPLATES = [
         'hello' => ['label' => 'Hello', 'icon' => '👋', 'about' => 'A page and an about page: the smallest app to start from.'],
-        'console' => ['label' => 'Command-line app', 'icon' => '⌨️', 'about' => 'Runs in a terminal: arguments in, text out, an exit code. No window (needs a phpxe-desktop with console apps).'],
+        'console' => ['label' => 'Command-line app', 'icon' => '⌨️', 'about' => 'Runs in a terminal: arguments in, text out, an exit code. No window (needs phpxe-desktop 0.4.0 or newer).'],
         'todo' => ['label' => 'To-do list', 'icon' => '✅', 'about' => 'The guide\'s to-do app: SQLite, forms, file dialogs and notifications.'],
         'xepress' => ['label' => 'xepress site', 'icon' => '📰', 'about' => 'The xepress CMS as a desktop app: articles, pages, themes and plugins, written on your own computer.'],
     ];
+
+    /** phpxe-desktop's first version with console apps (the `console` template, `kind`, `--`, build mode script). */
+    public const CONSOLE_SINCE = '0.4.0';
 
     public const XEPRESS_REPO = 'https://github.com/acidtumbleweed/xepress';
 
@@ -371,10 +374,12 @@ final class Projects
      * Checks a new app's details and returns the job's steps. $folder = the new app's folder (absolute; it must not
      * exist, or be empty), $tool = the phpxe-desktop command.
      */
-    public static function NewSteps(string $template, string $folder, string $name, string $id, ?string $tool): array
+    public static function NewSteps(string $template, string $folder, string $name, string $id, ?string $tool, ?string $toolVersion = null): array
     {
         if (!isset(self::TEMPLATES[$template]))
             throw new \InvalidArgumentException('Pick a template.');
+        if ($template === 'console' && $tool !== null && $toolVersion !== null && version_compare($toolVersion, self::CONSOLE_SINCE, '<'))
+            throw new \InvalidArgumentException("Command-line apps need phpxe-desktop " . self::CONSOLE_SINCE . " or newer (you have $toolVersion): update it on Setup.");
         $name = trim($name);
         if ($name === '' || mb_strlen($name) > 60 || preg_match('/[\x00-\x1F"\\\\]/', $name))
             throw new \InvalidArgumentException('Give it a name (up to 60 characters, no quotes).');
