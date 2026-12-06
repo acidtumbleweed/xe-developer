@@ -1,7 +1,7 @@
 {
     "id": "com.acidtumbleweed.xedeveloper",
     "name": "xe-developer",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "description": "Make phpxe-desktop apps: install phpxe-desktop, start new apps, manage plugins, edit components.",
     "docroot": "public",
     "entry": "public/index.php",
