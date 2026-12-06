@@ -33,6 +33,10 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   doesn't start a job but answers `terminal` = `ShellLine(RunArgv(..., '.', ..., true))` (args after `--`), which
   project.js types into a new terminal (`runInTerminal`); build mode `script` only for them (`Modes()`), the install
   step = `InstallArgv` (`--phpxe-install`); the page hides Components/Plugins. Template `console` = phpxe-desktop's.
+- **Source projects** = phpxe / phpxe-desktop checkouts (`Projects::SOURCES` by composer name + a `needs` file;
+  `InspectSource`, `source` true): page pages/source.html + source.js (tasks, Composer, Git, Release; no Run/Build/
+  Plugins/Manifest/Check), tasks = `SourceTasks` (job steps; POST /api/projects/task, kind `task`). Run/build refuse
+  them, the plugin market skips them. Clone shortcuts on the GitHub page.
 - **Protect & sign** (Build options): `protect` ('' = the manifest's | none | strip | pack) → `--protect`, `sign` →
   `--sign Signing::KeyFile()` (phpxe-desktop's default key; `Signing::Make` = `phpxe-desktop key new`, only the .pub is
   read). Both need phpxe-desktop ≥ `Signing::SINCE` (checked when building, the dialog disables them).

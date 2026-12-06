@@ -77,12 +77,13 @@
                 <div class="app-grid">
                     <foreach collection="{apps}" as="app">
                         <a class="app-card" href="{app[url]}">
-                            <span class="app-icon"><if cond="{app[icon]}"><img src="{app[icon]}" alt=""><elseif cond="{app[isXepress]}" />📰<else />▢</if></span>
+                            <span class="app-icon"><if cond="{app[icon]}"><img src="{app[icon]}" alt=""><elseif cond="{app[isXepress]}" />📰<elseif cond="{app[source]}" />⚒<else />▢</if></span>
                             <span class="app-card-text">
                                 <strong>{app[name]}</strong>
                                 <span class="muted small">{app[short]}</span>
                                 <span class="tags">
                                     <if cond="{app[isXepress]}"><span class="tag">xepress</span></if>
+                                    <if cond="{app[source]}"><span class="tag">source</span></if>
                                     <if cond="{app[version]}"><span class="tag">{app[version]}</span></if>
                                     <if not cond="{app[installed]}"><span class="tag warn">packages not installed</span></if>
                                 </span>

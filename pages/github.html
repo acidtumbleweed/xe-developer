@@ -51,6 +51,22 @@
                 </form>
             </section>
 
+            <section class="card wide">
+                <div class="card-head"><h2>Work on the tools themselves</h2></div>
+                <p class="muted small">Clone phpxe or phpxe-desktop and they join your list: files, Git, their tests and builds, and Release with xe-deploy.</p>
+                <ul class="repo-list">
+                    <foreach collection="{sources}" as="src">
+                        <li>
+                            <div class="repo-text">
+                                <strong>{src[repo]}</strong>
+                                <span class="muted small repo-desc">{src[about]}</span>
+                            </div>
+                            <if cond="{src[local]}"><a class="button small" href="{src[local]}">Open</a><else /><button type="button" class="small" data-clone-source="{src[repo]}">Clone</button></if>
+                        </li>
+                    </foreach>
+                </ul>
+            </section>
+
             <if cond="{account[signedIn]}">
                 <section class="card wide">
                     <div class="card-head"><h2>Your repositories</h2>

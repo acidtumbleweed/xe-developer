@@ -74,7 +74,7 @@ xe-market checks against the public key in its listing.
 | **New app** | A new app from a template (hello, command-line app, to-do, xepress site) in a folder you choose |
 | **Plugins** | The marketplace: every source's plugins, search, tags, which apps have each, Add / Remove per app; **Sources** tab |
 | **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
-| **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app is added to your list) |
+| **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app is added to your list); one-click clones of phpxe and phpxe-desktop |
 | **An app** | Run ⚙ and Build ⚙ (with saved options), 🚀 Release (opens it in xe-deploy), Edit files, Doctor; tabs Overview, Git, Plugins, Manifest |
 | **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines |
 | **Terminal** | Ctrl+` on any page: real shells docked at the bottom, tabs per app, they keep running between pages |
@@ -96,6 +96,18 @@ types `phpxe-desktop run . -- <arguments>` into a new terminal in the app's fold
 like any command (Ctrl+C stops it). Build can also make it a plain **PHP script** (`build.mode` script: no launcher,
 run by the PHP where it runs), and installing puts it on your PATH as its command (`install.command`). Its page swaps
 Components and Plugins (pages-only) for how to run it. They need phpxe-desktop 0.4.0 or newer.
+
+### Working on phpxe and phpxe-desktop
+
+The tools themselves open here too: clone `acidtumbleweed/phpxe` or `acidtumbleweed/phpxe-desktop` (GitHub page,
+**Work on the tools themselves**), or open a checkout's folder. They're recognised by their `composer.json` name (and,
+for phpxe-desktop, its `launcher/`) and get a page of their own: Edit files, Git, the terminal, 🚀 Release (xe-deploy
+releases phpxe by tag alone, since its version lives only in the tags) and their tasks:
+
+- **phpxe**: `composer test`.
+- **phpxe-desktop**: `cargo test`, `cargo build --release`, the end-to-end tests (`tests/e2e.sh`, needs xvfb-run and
+  dbus-launch), and **Use this build**: builds the launcher and installs it as your `phpxe-desktop` command
+  (`phpxe-desktop setup`), so Run and Build in every app use your build. Setup's update puts the released one back.
 
 ### PHP runtimes
 

@@ -136,6 +136,38 @@ test('Command-line apps: arguments after --, a line for the terminal, script mod
     same('/x/pd', Projects::NewSteps('console', "$tmp/newcli", 'Cli', 'com.example.c', '/x/pd', '0.4.0')[0]['argv'][0]);
 });
 
+test('phpxe and phpxe-desktop checkouts are projects of their own, with their own tasks', function () use ($tmp) {
+    $phpxe = "$tmp/src/phpxe";
+    @mkdir("$phpxe/packages", 0777, true);
+    file_put_contents("$phpxe/composer.json", json_encode(['name' => 'acidtumbleweed/phpxe', 'description' => 'Components.', 'type' => 'library']));
+    $p = Projects::Inspect($phpxe);
+    same(['phpxe', true, '', false, null], [$p['kind'], $p['source'], $p['version'], $p['installed'], $p['built']]);
+    same(['test'], array_keys(Projects::SourceTasks($p)));
+    same(['composer', 'test'], Projects::SourceTasks($p)['test']['steps'][0]['argv']);
+
+    $desk = "$tmp/src/phpxe-desktop";
+    @mkdir("$desk/launcher/target/release", 0777, true);
+    file_put_contents("$desk/composer.json", json_encode(['name' => 'acidtumbleweed/phpxe-desktop']));
+    file_put_contents("$desk/launcher/Cargo.toml", "[package]\nname = \"phpxe-desktop\"\nversion = \"0.5.0\"\n\n[dependencies]\nserde = { version = \"1\" }\n");
+    $d = Projects::Inspect($desk);
+    same(['phpxe-desktop', '0.5.0', true, null], [$d['kind'], $d['version'], $d['installed'], $d['built']]);
+    file_put_contents("$desk/launcher/target/release/phpxe-desktop", 'x');
+    same('launcher/target/release/phpxe-desktop', Projects::Inspect($desk)['built']['name']);
+    $tasks = Projects::SourceTasks($d);
+    same(['test', 'build', 'e2e', 'install'], array_keys($tasks));
+    same(["$desk/launcher/target/release/phpxe-desktop", 'setup'], $tasks['install']['steps'][1]['argv'], 'the build installs itself');
+    same("$desk/launcher", $tasks['build']['steps'][0]['cwd']);
+
+    // Anything else without a phpxe-desktop.json still isn't a project.
+    @mkdir("$tmp/src/other", 0777, true);
+    file_put_contents("$tmp/src/other/composer.json", json_encode(['name' => 'someone/library']));
+    same(null, Projects::Inspect("$tmp/src/other"));
+    @mkdir("$tmp/src/fake", 0777, true);
+    file_put_contents("$tmp/src/fake/composer.json", json_encode(['name' => 'acidtumbleweed/phpxe-desktop']));
+    same(null, Projects::Inspect("$tmp/src/fake"), 'no launcher: not phpxe-desktop\'s checkout');
+    same(false, Projects::Inspect("$tmp/cli")['source'], 'apps aren\'t sources');
+});
+
 test('Options are checked and saved (and can go into the manifest)', function () use ($tmp) {
     $store = new Store("$tmp/store.sqlite");
     file_put_contents("$tmp/app/phpxe-desktop.json", json_encode(['id' => 'com.example.app', 'name' => 'App']));

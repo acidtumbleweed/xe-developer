@@ -63,13 +63,18 @@ async function clone(repo) {
     const job = await watchJob(r.job, { nextLabel: 'Open it' });
     if (job?.state === 'ok') {
       if (job.url) { toast('Cloned: it\'s on your list of apps.'); setTimeout(() => { location.href = job.url; }, 900); }
-      else toast(`Cloned into ${folder}. It isn't a phpxe-desktop app (no phpxe-desktop.json), so it's not on your list: open it in the terminal.`);
+      else toast(`Cloned into ${folder}. It isn't a phpxe-desktop app (no phpxe-desktop.json) or phpxe itself, so it's not on your list: open it in the terminal.`);
     }
   } catch (err) {
     toast(err.message, 'error');
   }
 }
 form.addEventListener('submit', (e) => { e.preventDefault(); clone(form.elements.repo.value); });
+qsa('[data-clone-source]').forEach((b) => b.addEventListener('click', () => {
+  form.elements.repo.value = b.dataset.cloneSource;
+  showDest();
+  clone(b.dataset.cloneSource);
+}));
 
 // endregion
 

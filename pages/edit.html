@@ -4,7 +4,7 @@
         <a class="button" href="{project[url]}" title="Back to {project[name]}">← {project[name]}</a>
         <div class="ide-title"><strong data-file-name>No file open</strong><span class="muted small" data-file-path></span></div>
         <span class="save-state muted" data-save-state aria-live="polite"></span>
-        <button type="button" data-check title="Compile the templates now">Check</button>
+        <if not cond="{project[source]}"><button type="button" data-check title="Compile the templates now">Check</button></if>
         <button type="button" class="primary" data-save title="Ctrl+S" disabled>Save</button>
     </header>
 

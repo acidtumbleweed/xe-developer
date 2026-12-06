@@ -27,13 +27,24 @@ final class Projects
 
     public const XEPRESS_REPO = 'https://github.com/acidtumbleweed/xepress';
 
-    /** What a folder holds, or null when it isn't an app (no phpxe-desktop.json). */
+    /**
+     * The ecosystem's own source checkouts (by composer name): worked on here like apps (files, Git, terminal,
+     * Release), with their own tasks instead of Run/Build/Plugins. `needs` = a file that must be there too.
+     */
+    public const SOURCES = [
+        'acidtumbleweed/phpxe' => ['kind' => 'phpxe', 'name' => 'phpxe', 'repo' => 'acidtumbleweed/phpxe', 'needs' => 'packages',
+            'about' => 'phpxe itself: the template parser, compiler and runtime every app is built with (a Composer library, released by its tags).'],
+        'acidtumbleweed/phpxe-desktop' => ['kind' => 'phpxe-desktop', 'name' => 'phpxe-desktop', 'repo' => 'acidtumbleweed/phpxe-desktop', 'needs' => 'launcher/Cargo.toml',
+            'about' => 'phpxe-desktop itself: the Rust launcher that runs and builds every app, and its PHP library.'],
+    ];
+
+    /** What a folder holds, or null when it's neither an app (no phpxe-desktop.json) nor one of `SOURCES`. */
     public static function Inspect(string $root): ?array
     {
         $root = rtrim($root, '/');
         $file = "$root/phpxe-desktop.json";
         if (!is_file($file))
-            return null;
+            return self::InspectSource($root);
         $manifest = json_decode((string)file_get_contents($file), true);
         $problem = is_array($manifest) ? null : 'phpxe-desktop.json isn\'t valid JSON: ' . json_last_error_msg();
         $manifest = is_array($manifest) ? $manifest : [];
@@ -58,6 +69,72 @@ final class Projects
             'problem' => $problem,
             'git' => is_dir("$root/.git"),
             'built' => self::Built($root, $manifest),
+            'source' => false,
+        ];
+    }
+
+    /** A checkout of phpxe or phpxe-desktop (see `SOURCES`), else null. */
+    public static function InspectSource(string $root): ?array
+    {
+        $composer = is_file("$root/composer.json") ? json_decode((string)file_get_contents("$root/composer.json"), true) : null;
+        $source = self::SOURCES[is_array($composer) ? (string)($composer['name'] ?? '') : ''] ?? null;
+        if ($source === null || !file_exists("$root/{$source['needs']}"))
+            return null;
+        $version = '';
+        $built = null;
+        if ($source['kind'] === 'phpxe-desktop')
+        {
+            if (preg_match('~^\[package\].*?^version\s*=\s*"([^"]+)"~ms', (string)@file_get_contents("$root/launcher/Cargo.toml"), $m))
+                $version = $m[1];
+            $exe = "$root/launcher/target/release/phpxe-desktop";
+            if (is_file($exe))
+                $built = ['path' => $exe, 'name' => 'launcher/target/release/phpxe-desktop', 'size' => filesize($exe), 'time' => filemtime($exe)];
+        }
+        return [
+            'path' => $root,
+            'folder' => basename($root),
+            'name' => $source['name'],
+            'id' => $source['repo'],
+            'version' => $version,
+            'description' => (string)($composer['description'] ?? ''),
+            'about' => $source['about'],
+            'kind' => $source['kind'],
+            'console' => false,
+            'command' => $source['name'],
+            'icon' => null,
+            // phpxe's tests need its packages; phpxe-desktop's PHP library needs none.
+            'installed' => $source['kind'] !== 'phpxe' || is_dir("$root/vendor"),
+            'phpxe' => false,
+            'manifest' => [],
+            'problem' => null,
+            'git' => is_dir("$root/.git"),
+            'built' => $built,
+            'source' => true,
+        ];
+    }
+
+    /**
+     * What can be done with a source checkout: [id => [label, title, steps]] (steps = job steps, argv lists).
+     * phpxe-desktop's "install" puts the launcher just built in place as the `phpxe-desktop` command (its own `setup`).
+     */
+    public static function SourceTasks(array $project): array
+    {
+        $root = $project['path'];
+        if ($project['kind'] === 'phpxe')
+            return [
+                'test' => ['label' => 'composer test', 'title' => 'Its PHPUnit tests', 'steps' => [['label' => 'composer test', 'argv' => ['composer', 'test'], 'cwd' => $root]]],
+            ];
+        $launcher = "$root/launcher";
+        $exe = "$launcher/target/release/phpxe-desktop";
+        return [
+            'test' => ['label' => 'cargo test', 'title' => 'The launcher\'s unit tests', 'steps' => [['label' => 'cargo test', 'argv' => ['cargo', 'test'], 'cwd' => $launcher]]],
+            'build' => ['label' => 'cargo build --release', 'title' => 'Build the launcher: launcher/target/release/phpxe-desktop', 'steps' => [['label' => 'cargo build --release', 'argv' => ['cargo', 'build', '--release'], 'cwd' => $launcher]]],
+            'e2e' => ['label' => 'End-to-end tests', 'title' => 'tests/e2e.sh on the release build (needs xvfb-run and dbus-launch)', 'steps' => [
+                ['label' => 'cargo build --release', 'argv' => ['cargo', 'build', '--release'], 'cwd' => $launcher],
+                ['label' => 'tests/e2e.sh', 'argv' => ['bash', 'tests/e2e.sh', 'launcher/target/release/phpxe-desktop'], 'cwd' => $root]]],
+            'install' => ['label' => 'Use this build', 'title' => 'Build it, then install it as your phpxe-desktop command (phpxe-desktop setup): every app here runs and builds with it', 'steps' => [
+                ['label' => 'cargo build --release', 'argv' => ['cargo', 'build', '--release'], 'cwd' => $launcher],
+                ['label' => 'phpxe-desktop setup', 'argv' => [$exe, 'setup'], 'cwd' => $root]]],
         ];
     }
 

@@ -295,7 +295,7 @@ async function goTo(e, onlyIfOpen = false) {
 }
 
 saveBtn.addEventListener('click', () => saveFile());
-qs('[data-check]').addEventListener('click', async (e) => {
+qs('[data-check]')?.addEventListener('click', async (e) => {
   e.currentTarget.disabled = true;
   saveState.textContent = 'Checking…';
   try { saveState.textContent = ''; showCheck(await api('/api/check', { p })); } catch (err) { toast(err.message, 'error'); saveState.textContent = ''; }

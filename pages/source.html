@@ -1,0 +1,80 @@
+<layout title="{project[name]} · xe-developer" script="source" page="project-page">
+<div class="app" data-project="{project[path]}">
+    <sidebar sidebar="{sidebar}" />
+    <main class="main">
+        <header class="page-head project-head">
+            <span class="app-icon big">⚒</span>
+            <div class="project-title">
+                <h1>{project[name]} <if cond="{project[version]}"><span class="muted version">{project[version]}</span></if></h1>
+                <p class="muted"><code>{project[id]}</code> · <span title="{project[path]}">{project[short]}</span> · source</p>
+            </div>
+            <div class="buttons">
+                <button type="button" data-deploy title="Release it with xe-deploy: version, tag, push, and GitHub's build">🚀 Release</button>
+                <a class="button" href="{project[editUrl]}">✎ Edit files</a>
+                <if cond="{desktop}"><button type="button" data-open-folder title="Open its folder">📂</button></if>
+            </div>
+        </header>
+
+        <div class="content">
+            <if not cond="{project[installed]}">
+                <div class="note warn wide row-note">
+                    <span>Its packages aren't installed yet (no <code>vendor/</code>): its tests can't run until they are.</span>
+                    <button type="button" class="primary" data-composer="install">composer install</button>
+                </div>
+            </if>
+
+            <nav class="tabs wide" role="tablist">
+                <button type="button" role="tab" data-tab="overview">Overview</button>
+                <button type="button" role="tab" data-tab="git">Git</button>
+            </nav>
+
+            <section class="tab-panel wide" data-panel="overview">
+                <div class="columns">
+                    <section class="card">
+                        <div class="card-head"><h2>About</h2></div>
+                        <p>{project[about]}</p>
+                        <if cond="{project[description]}"><p class="muted small">{project[description]}</p></if>
+                        <if cond="{project[built]}">
+                            <p>Last build: <code>{project[built][name]}</code> ({project[built][sizeText]}, {project[built][when]})</p>
+                        </if>
+                        <div class="buttons">
+                            <button type="button" data-composer="install">composer install</button>
+                            <button type="button" data-composer="update-packages" title="composer update: newer versions of its packages">composer update</button>
+                            <button type="button" class="link-button danger-text" data-forget-project>Take off the list</button>
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-head"><h2>Tasks</h2></div>
+                        <div class="buttons">
+                            <foreach collection="{tasks}" as="t">
+                                <button type="button" data-task="{t[id]}" title="{t[title]}">{t[label]}</button>
+                            </foreach>
+                        </div>
+                        <if cond="{project[kind]}" eq="phpxe-desktop">
+                            <p class="muted small"><strong>Use this build</strong> builds the launcher and installs it as your
+                                <code>phpxe-desktop</code> command (its own <code>setup</code>): Run and Build in every app here use it from then on.
+                                Setup's update puts the released one back.</p>
+                        <else />
+                            <p class="muted small">Your apps get phpxe through Composer: once a release is tagged, <strong>composer update</strong>
+                                in an app brings it in.</p>
+                        </if>
+                        <p class="muted small">The terminal (below) runs anything else in this folder.</p>
+                    </section>
+                </div>
+
+                <section class="card">
+                    <div class="card-head"><h2>Jobs</h2></div>
+                    <job-list jobs="{jobs}" />
+                    <if not cond="{jobs}"><p class="muted">Tasks and Composer show up here.</p></if>
+                </section>
+            </section>
+
+            <section class="tab-panel wide" data-panel="git" data-github-name="{githubName}" hidden>
+                <div data-git><p class="muted">Loading…</p></div>
+            </section>
+        </div>
+        <job-console />
+    </main>
+</div>
+</layout>

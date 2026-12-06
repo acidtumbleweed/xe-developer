@@ -125,7 +125,7 @@ function sidebar(Store $store, ?string $active, string $page): array
             'name' => $info['name'] ?? basename($p),
             'detail' => home_short($p),
             'url' => link_to('/project', ['p' => $p]),
-            'kind' => $info === null ? 'missing' : (!empty($info['console']) ? 'console' : $info['kind']),
+            'kind' => $info === null ? 'missing' : (!empty($info['source']) ? 'source' : (!empty($info['console']) ? 'console' : $info['kind'])),
             'missing' => $info === null,
             'active' => $p === $active,
         ];
@@ -144,6 +144,8 @@ function project_view(array $project): array
         'description' => $project['description'],
         'kind' => $project['kind'],
         'isXepress' => $project['kind'] === 'xepress',
+        'source' => !empty($project['source']),
+        'about' => (string)($project['about'] ?? ''),
         'console' => $project['console'],
         'command' => $project['command'],
         'installed' => $project['installed'],
@@ -206,8 +208,19 @@ try
 
     if ($method === 'GET' && $path === '/github')
     {
+        // phpxe and phpxe-desktop themselves: a clone away (or already on your list).
+        $sources = [];
+        foreach (Projects::SOURCES as $src)
+        {
+            $local = null;
+            foreach ($store->Projects() as $p)
+                if (($info = Projects::Inspect($p)) && $info['kind'] === $src['kind'])
+                    $local = link_to('/project', ['p' => $p]);
+            $sources[] = ['repo' => $src['repo'], 'name' => $src['name'], 'about' => $src['about'], 'local' => $local];
+        }
         page('github', [
             'sidebar' => sidebar($store, null, 'github'),
+            'sources' => $sources,
             'account' => GitHub::Account($store, true),
             'parent' => $store->Get('new_parent') ?: rtrim((string)getenv('HOME'), '/') . '/Projects',
             'signIn' => GitHub::SIGN_IN,
@@ -221,6 +234,16 @@ try
     {
         $project = project_at($store, $_GET['p'] ?? null);
         $store->Opened($project['path']);
+        // phpxe or phpxe-desktop itself: files, Git, its own tasks and Release (no Run/Build/Plugins).
+        if ($project['source'])
+            page('source', [
+                'sidebar' => sidebar($store, $project['path'], 'project'),
+                'project' => project_view($project),
+                'tasks' => array_map(fn($id, $t) => ['id' => $id, 'label' => $t['label'], 'title' => $t['title']], array_keys($tasks = Projects::SourceTasks($project)), $tasks),
+                'jobs' => $jobs->List($project['path'], 10),
+                'desktop' => $desktop,
+                'githubName' => basename($project['path']),
+            ]);
         $running = $jobs->Running('run', $project['path']);
         page('project', [
             'sidebar' => sidebar($store, $project['path'], 'project'),
@@ -313,7 +336,7 @@ try
         $real = $p !== '' ? realpath($p) : false;
         if ($real === false || !is_dir($real))
             fail('That folder isn\'t there.');
-        if (!is_file("$real/phpxe-desktop.json"))
+        if (!is_file("$real/phpxe-desktop.json") && Projects::InspectSource($real) === null)
         {
             // An xepress checkout becomes an app when asked (make = name + id).
             if (!empty($b['make']))
@@ -321,7 +344,7 @@ try
             else
             {
                 $composer = json_decode((string)@file_get_contents("$real/composer.json"), true) ?: [];
-                json_out(['error' => 'That folder has no phpxe-desktop.json, so it isn\'t a phpxe-desktop app.',
+                json_out(['error' => 'That folder has no phpxe-desktop.json, so it isn\'t a phpxe-desktop app (or a checkout of phpxe or phpxe-desktop).',
                     'canMake' => ($composer['name'] ?? '') === 'acidtumbleweed/xepress', 'path' => $real,
                     'suggest' => ['name' => basename($real), 'id' => 'com.example.' . str_replace('-', '', Projects::Slug(basename($real)))]], 400);
             }
@@ -351,6 +374,8 @@ try
         $project = project_at($store, body()['p'] ?? null);
         $root = $project['path'];
         $kind = substr($path, strlen('/api/projects/'));
+        if ($project['source'] && in_array($kind, ['run', 'build'], true))
+            fail("{$project['name']} isn't an app: use its tasks.");
         if ($kind === 'run')
         {
             if ($j = $jobs->Running('run', $root))
@@ -386,6 +411,19 @@ try
         $argv = $kind === 'install' ? ['composer', 'install', '--no-progress'] : ['composer', 'update', '--no-progress'];
         json_out(['job' => $jobs->Start(($kind === 'install' ? 'Install packages: ' : 'Update packages: ') . $project['name'],
             [['label' => implode(' ', $argv), 'argv' => $argv, 'cwd' => $root], ...Plugins::BuildSteps($project)], ['kind' => 'composer', 'project' => $root])]);
+    }
+
+    // phpxe / phpxe-desktop: one of `Projects::SourceTasks` as a job.
+    if ($method === 'POST' && $path === '/api/projects/task')
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        $task = Projects::SourceTasks($project)[(string)($b['task'] ?? '')] ?? fail('There\'s no such task.');
+        if ($jobs->Running('task', $project['path']) ?? $jobs->Running('composer', $project['path']))
+            fail('Wait for the job that\'s running here to finish.');
+        if (Proc::Which($task['steps'][0]['argv'][0]) === null)
+            fail($task['steps'][0]['argv'][0] === 'cargo' ? 'Rust isn\'t installed (cargo): see Setup, or rustup.rs.' : 'Composer isn\'t installed (see Setup).');
+        json_out(['job' => $jobs->Start("{$project['name']}: {$task['label']}", $task['steps'], ['kind' => 'task', 'project' => $project['path']])]);
     }
 
     if ($method === 'GET' && $path === '/api/projects/options')
@@ -449,7 +487,7 @@ try
     {
         $job = $jobs->Get($m[1], max(0, (int)($_GET['from'] ?? 0))) ?? fail('No such job.', 404);
         // Once it worked: what it was for (a new app joins your list).
-        if ($job['state'] === 'ok' && isset($job['then']['add_project']) && is_file($job['then']['add_project'] . '/phpxe-desktop.json'))
+        if ($job['state'] === 'ok' && isset($job['then']['add_project']) && Projects::Inspect($job['then']['add_project']) !== null)
         {
             $real = realpath($job['then']['add_project']);
             if (!in_array($real, $store->Projects(), true))
@@ -498,7 +536,7 @@ try
         }
         // Templates and config: compile now, so a mistake shows straight away.
         $check = null;
-        if (preg_match('~\.(html|json)$~', $f) && $f !== 'composer.json' && !str_starts_with($f, 'public/'))
+        if (!$project['source'] && preg_match('~\.(html|json)$~', $f) && $f !== 'composer.json' && !str_starts_with($f, 'public/'))
             $check = Projects::Check(Projects::Inspect($project['path']));
         json_out(['ok' => true, 'mtime' => $mtime, 'check' => $check]);
     }
@@ -666,7 +704,7 @@ try
         foreach ($store->Projects() as $p)
         {
             $info = Projects::Inspect($p);
-            if ($info === null)
+            if ($info === null || $info['source'])
                 continue;
             $apps[] = ['path' => $p, 'name' => $info['name'] ?? basename($p), 'installed' => is_dir("$p/vendor")];
             foreach (Plugins::Installed($p) as $pl)
