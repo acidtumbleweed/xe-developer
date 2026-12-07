@@ -384,13 +384,15 @@ try
                 json_out(['job' => $j['id'], 'already' => true]);
             $exe = $tool->Path() ?? fail('Install phpxe-desktop first (Setup).');
             if (!$project['installed'])
-                fail('Install its packages first (composer install).');
-            $argv = Projects::RunArgv($exe, $root, Projects::Options($store, $root)['run'], $project['console']);
+                fail($project['prepare'] !== null ? "Make its app folder first: Prepare runs {$project['prepare']}." : 'Install its packages first (composer install).');
+            $argv = Projects::RunArgv($exe, $project['app'], Projects::Options($store, $root)['run'], $project['console']);
             // A console app runs in a terminal (its input, output and exit code are the terminal's): the page types
             // this line into a new one, which starts in the app's folder.
             if ($project['console'])
                 json_out(['terminal' => Projects::ShellLine(Projects::RunArgv(Proc::Which('phpxe-desktop') === $exe ? 'phpxe-desktop' : $exe, '.', Projects::Options($store, $root)['run'], true)), 'title' => $project['name']]);
-            json_out(['job' => $jobs->Start("Run {$project['name']}", [['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv]], ['kind' => 'run', 'project' => $root])]);
+            // A prepared project runs what its script made from the files as they are now.
+            $steps = array_values(array_filter([Projects::PrepareStep($project), ['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv]]));
+            json_out(['job' => $jobs->Start("Run {$project['name']}", $steps, ['kind' => 'run', 'project' => $root])]);
         }
         if ($j = $jobs->Running('build', $root) ?? $jobs->Running('composer', $root))
             fail('Wait for the job that\'s running in this app to finish.');
@@ -402,14 +404,19 @@ try
                 fail('Protect and Sign need phpxe-desktop ' . Signing::SINCE . ' or newer (Setup can update it), or turn them off in Build options.');
             if ($o['sign'] && !Signing::Info()['exists'])
                 fail('There\'s no signing key yet: make one in Build options.');
-            $argv = Projects::BuildArgv($exe, $root, $o);
-            $steps = [['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv]];
+            if (!$project['installed'] && $project['prepare'] !== null)
+                fail("Make its app folder first: Prepare runs {$project['prepare']}.");
+            $argv = Projects::BuildArgv($exe, $root, $o, $project);
+            $steps = array_values(array_filter([Projects::PrepareStep($project), ['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv]]));
             if ($o['install'])
                 $steps[] = ['label' => $project['console'] ? "Install it (the {$project['command']} command)" : 'Install it (your applications menu)', 'argv' => Projects::InstallArgv($project, $o)];
             json_out(['job' => $jobs->Start("Build {$project['name']}", $steps, ['kind' => 'build', 'project' => $root])]);
         }
         if (Proc::Which('composer') === null)
             fail('Composer isn\'t installed (see Setup).');
+        // A prepared project has no composer.json of its own: its script makes the app folder and installs its packages.
+        if ($step = Projects::PrepareStep($project))
+            json_out(['job' => $jobs->Start('Prepare ' . $project['name'], [$step, ...Plugins::BuildSteps($project)], ['kind' => 'composer', 'project' => $root])]);
         $argv = $kind === 'install' ? ['composer', 'install', '--no-progress'] : ['composer', 'update', '--no-progress'];
         json_out(['job' => $jobs->Start(($kind === 'install' ? 'Install packages: ' : 'Update packages: ') . $project['name'],
             [['label' => implode(' ', $argv), 'argv' => $argv, 'cwd' => $root], ...Plugins::BuildSteps($project)], ['kind' => 'composer', 'project' => $root])]);

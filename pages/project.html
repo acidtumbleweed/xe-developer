@@ -29,8 +29,13 @@
             <if cond="{project[problem]}"><p class="note warn wide">{project[problem]}</p></if>
             <if not cond="{project[installed]}">
                 <div class="note warn wide row-note">
-                    <span>Its packages aren't installed yet (no <code>vendor/</code>): it can't run until they are.</span>
-                    <button type="button" class="primary" data-composer="install">composer install</button>
+                    <if cond="{project[prepare]}">
+                        <span>Its app folder isn't made yet: <code>{project[prepare]}</code> makes <code>app/</code> (and installs its packages). It can't run until it has.</span>
+                        <button type="button" class="primary" data-composer="install">Prepare</button>
+                    <else />
+                        <span>Its packages aren't installed yet (no <code>vendor/</code>): it can't run until they are.</span>
+                        <button type="button" class="primary" data-composer="install">composer install</button>
+                    </if>
                 </div>
             </if>
             <if not cond="{toolInstalled}"><p class="note warn wide">Install phpxe-desktop on <a href="/">Setup</a> to run and build apps.</p></if>
@@ -54,8 +59,12 @@
                             <p class="muted">Not built yet: Build makes <code>dist/{project[command]}</code>, one file to share.</p>
                         </if>
                         <div class="buttons">
-                            <button type="button" data-composer="install">composer install</button>
-                            <button type="button" data-composer="update-packages" title="composer update: newer versions of its packages (phpxe, plugins…)">composer update</button>
+                            <if cond="{project[prepare]}">
+                                <button type="button" data-composer="install" title="Runs {project[prepare]}: makes app/ from the files here and installs its packages (Run, Build and Check do it first too)">Prepare app/</button>
+                            <else />
+                                <button type="button" data-composer="install">composer install</button>
+                                <button type="button" data-composer="update-packages" title="composer update: newer versions of its packages (phpxe, plugins…)">composer update</button>
+                            </if>
                             <button type="button" class="link-button danger-text" data-forget-project>Take off the list</button>
                         </div>
                     </section>

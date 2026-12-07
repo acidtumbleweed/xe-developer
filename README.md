@@ -120,6 +120,15 @@ like any command (Ctrl+C stops it). Build can also make it a plain **PHP script*
 run by the PHP where it runs), and installing puts it on your PATH as its command (`install.command`). Its page swaps
 Components and Plugins (pages-only) for how to run it. They need phpxe-desktop 0.4.0 or newer.
 
+### Apps made by a script (like xe-journal)
+
+Some apps keep only their own parts and pin what they're built on: xe-journal holds its theme, content and manifest,
+and `bin/prepare.sh` lays them over xepress (at the version in `xepress.ref`) in `app/`, with its packages. An app
+folder with a `phpxe-desktop.json`, an executable `bin/prepare.sh` and no `composer.json` of its own is worked on that
+way: **Prepare** runs the script (where other apps have composer install), and Run, Build and the build check run it
+first so they always use what you've just edited, then work in `app/`. Builds still land in the app's own `dist/`.
+`app/` is left out of the file tree, since the script remakes it.
+
 ### Working on phpxe and phpxe-desktop
 
 The tools themselves open here too: clone `acidtumbleweed/phpxe` or `acidtumbleweed/phpxe-desktop` (GitHub page,

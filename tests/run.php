@@ -114,6 +114,38 @@ test('Run and build options become the right command lines', function () use ($t
     same('/a/dist/mine', Projects::BuiltFile(['path' => '/a', 'manifest' => ['name' => 'X', 'install' => ['command' => 'mine']]], ['out' => '']));
 });
 
+test('A prepared project (xe-journal: no composer.json, bin/prepare.sh makes app/) installs, runs, builds and checks app/', function () use ($tmp) {
+    $root = "$tmp/journal";
+    mkdir("$root/bin", 0777, true);
+    mkdir("$root/themes/journal", 0777, true);
+    file_put_contents("$root/phpxe-desktop.json", json_encode(['id' => 'com.example.journal', 'name' => 'Journal', 'version' => '1.0.0', 'install' => ['command' => 'journal']]));
+    // The script lays the app out in app/ the way xe-journal's does: the project's parts over a base, then vendor/.
+    file_put_contents("$root/bin/prepare.sh", "#!/usr/bin/env bash\nset -e\ncd \"\$(dirname \"\$0\")/..\"\nmkdir -p app/vendor app/themes\ncp phpxe-desktop.json app/\nrm -rf app/themes/journal && cp -R themes/journal app/themes/journal\necho '{\"name\": \"acidtumbleweed/xepress\"}' > app/composer.json\necho prepared\n");
+    chmod("$root/bin/prepare.sh", 0755);
+    $p = Projects::Inspect($root);
+    same('bin/prepare.sh', $p['prepare']);
+    same("$root/app", $p['app']);
+    same(false, $p['installed'], 'app/ not made yet');
+    same(["$root/bin/prepare.sh"], Projects::PrepareStep($p)['argv']);
+    same($root, Projects::PrepareStep($p)['cwd']);
+    mkdir("$tmp/plain");
+    file_put_contents("$tmp/plain/phpxe-desktop.json", '{"id": "com.example.plain", "name": "Plain"}');
+    file_put_contents("$tmp/plain/composer.json", '{}');
+    same(null, Projects::PrepareStep(Projects::Inspect("$tmp/plain")), 'an ordinary app has no prepare step');
+    same("$tmp/plain", Projects::Inspect("$tmp/plain")['app']);
+
+    $job = Proc::Run(Projects::PrepareStep($p)['argv'], $root, 30);
+    same(0, $job['code'], $job['out']);
+    $p = Projects::Inspect($root);
+    same(true, $p['installed']);
+    same('xepress', $p['kind'], 'what kind of app comes from app/composer.json');
+    $o = Projects::BUILD_DEFAULTS;
+    same(['phpxe-desktop', 'build', "$root/app", '-o', "$root/dist/journal"], Projects::BuildArgv('phpxe-desktop', $root, $o, $p), 'built from app/, into the project\'s dist/');
+    same(['phpxe-desktop', 'run', "$root/app"], Projects::RunArgv('phpxe-desktop', $p['app'], Projects::RUN_DEFAULTS));
+    same(false, in_array('app', array_column(Projects::Tree($root), 'path'), true), 'app/ is made, not edited: not in the tree');
+    same(true, in_array('themes', array_column(Projects::Tree($root), 'path'), true));
+});
+
 test('Command-line apps: arguments after --, a line for the terminal, script mode, --phpxe-install', function () use ($tmp) {
     @mkdir("$tmp/cli", 0777, true);
     file_put_contents("$tmp/cli/phpxe-desktop.json", json_encode(['id' => 'com.example.cli', 'name' => 'My Cli', 'kind' => 'console', 'entry' => 'bin/cli.php', 'install' => ['command' => 'mycli']]));

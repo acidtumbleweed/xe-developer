@@ -35,6 +35,12 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   doesn't start a job but answers `terminal` = `ShellLine(RunArgv(..., '.', ..., true))` (args after `--`), which
   project.js types into a new terminal (`runInTerminal`); build mode `script` only for them (`Modes()`), the install
   step = `InstallArgv` (`--phpxe-install`); the page hides Components/Plugins. Template `console` = phpxe-desktop's.
+- **Prepared projects** (xe-journal: only its own parts + a pinned base; `Projects::PREPARE` = an executable
+  bin/prepare.sh and no composer.json at the root): the script makes `PREPARED` = app/, which is `project['app']`: the
+  folder with vendor/ (`installed`, `kind`), the one Run/Build/Check use (`BuildArgv(..., $project)` adds `-o` into the
+  project's own dist/). Install = `PrepareStep()` (the page says Prepare); Run, Build and Check prepare first so edits
+  reach app/. app/ is hidden from the file tree (edits there would be undone). Anything that runs a project's PHP uses
+  `$project['app']`, never `path`.
 - **Source projects** = phpxe / phpxe-desktop checkouts (`Projects::SOURCES` by composer name + a `needs` file;
   `InspectSource`, `source` true): page pages/source.html + source.js (tasks, Composer, Git, Release; no Run/Build/
   Plugins/Manifest/Check), tasks = `SourceTasks` (job steps; POST /api/projects/task, kind `task`). Run/build refuse

@@ -113,7 +113,7 @@ final class Plugins
         {
             if (($argv[0] ?? '') === 'php')
                 array_splice($argv, 0, 1, Proc::AppPhp());
-            $steps[] = ['label' => 'Build: ' . implode(' ', array_map('basename', array_slice($argv, 0, 2))) . ' ' . implode(' ', array_slice($argv, 2)), 'argv' => $argv, 'cwd' => $project['path']];
+            $steps[] = ['label' => 'Build: ' . implode(' ', array_map('basename', array_slice($argv, 0, 2))) . ' ' . implode(' ', array_slice($argv, 2)), 'argv' => $argv, 'cwd' => $project['app'] ?? $project['path']];
         }
         return $steps;
     }

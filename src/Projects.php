@@ -28,6 +28,15 @@ final class Projects
     public const XEPRESS_REPO = 'https://github.com/acidtumbleweed/xepress';
 
     /**
+     * A **prepared** project keeps only its own parts and makes the app from them with a script (xe-journal: xepress
+     * pinned by xepress.ref + its theme and content). With no composer.json of its own and an executable PREPARE,
+     * that script lays the app out in PREPARED, and that folder is the one with packages, that runs and that builds;
+     * the project's own folder stays where it's edited, and every Run, Build, Check and Install prepares it again first.
+     */
+    public const PREPARE = 'bin/prepare.sh';
+    public const PREPARED = 'app';
+
+    /**
      * The ecosystem's own source checkouts (by composer name): worked on here like apps (files, Git, terminal,
      * Release), with their own tasks instead of Run/Build/Plugins. `needs` = a file that must be there too.
      */
@@ -48,7 +57,9 @@ final class Projects
         $manifest = json_decode((string)file_get_contents($file), true);
         $problem = is_array($manifest) ? null : 'phpxe-desktop.json isn\'t valid JSON: ' . json_last_error_msg();
         $manifest = is_array($manifest) ? $manifest : [];
-        $composer = is_file("$root/composer.json") ? (json_decode((string)file_get_contents("$root/composer.json"), true) ?: []) : [];
+        $prepare = !is_file("$root/composer.json") && is_file("$root/" . self::PREPARE) ? self::PREPARE : null;
+        $app = $prepare === null ? $root : "$root/" . self::PREPARED; // the folder phpxe-desktop runs and builds
+        $composer = is_file("$app/composer.json") ? (json_decode((string)file_get_contents("$app/composer.json"), true) ?: []) : [];
         $xepress = ($composer['name'] ?? '') === 'acidtumbleweed/xepress';
         $icon = isset($manifest['window']['icon']) && is_file("$root/{$manifest['window']['icon']}") ? $manifest['window']['icon'] : null;
         return [
@@ -63,8 +74,10 @@ final class Projects
             'console' => ($manifest['kind'] ?? 'window') === 'console',
             'command' => self::Command($manifest, $root),
             'icon' => $icon,
-            'installed' => is_dir("$root/vendor"),
-            'phpxe' => is_file("$root/phpxe.json"),
+            'installed' => is_dir("$app/vendor"),
+            'phpxe' => is_file("$app/phpxe.json"),
+            'app' => $app,
+            'prepare' => $prepare,
             'manifest' => $manifest,
             'problem' => $problem,
             'git' => is_dir("$root/.git"),
@@ -105,6 +118,8 @@ final class Projects
             // phpxe's tests need its packages; phpxe-desktop's PHP library needs none.
             'installed' => $source['kind'] !== 'phpxe' || is_dir("$root/vendor"),
             'phpxe' => false,
+            'app' => $root,
+            'prepare' => null,
             'manifest' => [],
             'problem' => null,
             'git' => is_dir("$root/.git"),
@@ -165,7 +180,26 @@ final class Projects
     public static function Tree(string $root): array
     {
         $count = 0;
-        return self::Walk(rtrim($root, '/'), '', $count);
+        $tree = self::Walk(rtrim($root, '/'), '', $count);
+        // A prepared project's app/ is made by its script from the files here: editing it would be undone.
+        if (self::IsPrepared(rtrim($root, '/')))
+            $tree = array_values(array_filter($tree, fn($node) => $node['path'] !== self::PREPARED));
+        return $tree;
+    }
+
+    /** True for a prepared project's folder (see PREPARE). */
+    public static function IsPrepared(string $root): bool
+    {
+        return is_file("$root/phpxe-desktop.json") && !is_file("$root/composer.json") && is_file("$root/" . self::PREPARE);
+    }
+
+    /** The job step that (re)makes a prepared project's app folder, or null for any other project. */
+    public static function PrepareStep(array $project): ?array
+    {
+        if (($project['prepare'] ?? null) === null)
+            return null;
+        $script = "{$project['path']}/{$project['prepare']}";
+        return ['label' => $project['prepare'] . ' (makes ' . self::PREPARED . '/)', 'argv' => is_executable($script) ? [$script] : ['bash', $script], 'cwd' => $project['path']];
     }
 
     private static function Walk(string $root, string $rel, int &$count): array
@@ -393,13 +427,23 @@ final class Projects
      */
     public static function Check(array $project): array
     {
-        $root = $project['path'];
+        $root = $project['app'] ?? $project['path'];
         $commands = self::BuildCommands($project);
         if ($commands === [])
             return ['ok' => null, 'out' => 'This app has no build step (dev.run in phpxe-desktop.json).', 'errors' => []];
         if (!$project['installed'])
-            return ['ok' => null, 'out' => 'Its packages aren\'t installed yet: run composer install (Packages → Install).', 'errors' => []];
+            return ['ok' => null, 'out' => ($project['prepare'] ?? null) !== null
+                ? "Its app folder isn't made yet: run {$project['prepare']} (Packages → Install)."
+                : 'Its packages aren\'t installed yet: run composer install (Packages → Install).', 'errors' => []];
         $out = '';
+        // A prepared project's edits reach its app folder through the script (paths in errors then match both).
+        if ($step = self::PrepareStep($project))
+        {
+            $r = Proc::Run($step['argv'], $step['cwd'], 300);
+            $out .= $r['out'];
+            if ($r['code'] !== 0)
+                return ['ok' => false, 'out' => trim($out), 'errors' => []];
+        }
         foreach ($commands as $argv)
         {
             if (($argv[0] ?? '') === 'php')
@@ -666,15 +710,18 @@ final class Projects
     }
 
     /** phpxe-desktop build's command line with these options. */
-    public static function BuildArgv(string $exe, string $root, array $o): array
+    public static function BuildArgv(string $exe, string $root, array $o, ?array $project = null): array
     {
-        $argv = [$exe, 'build', $root];
+        $root = $project['path'] ?? $root;
+        $argv = [$exe, 'build', $project['app'] ?? $root];
         if ($o['mode'] !== '')
             array_push($argv, '--mode', $o['mode']);
         if ($o['runtime'] !== '' && !in_array($o['mode'], ['system', 'script'], true))
             array_push($argv, '--runtime', $o['runtime']);
         if ($o['out'] !== '')
             array_push($argv, '-o', str_starts_with($o['out'], '/') ? $o['out'] : "$root/{$o['out']}");
+        elseif ($project !== null && ($project['prepare'] ?? null) !== null)
+            array_push($argv, '-o', self::BuiltFile($project, $o));
         if ($o['skipBefore'])
             $argv[] = '--skip-before';
         if (($o['protect'] ?? '') !== '')

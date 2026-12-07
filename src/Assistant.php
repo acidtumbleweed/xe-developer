@@ -467,6 +467,8 @@ final class Assistant
                 return $out + ['message' => $message, 'files' => array_values(array_unique($files)),
                     'summary' => "Commit in $name: “{$first}”" . ($files ? ' (' . count($files) . ' file' . (count($files) === 1 ? '' : 's') . ')' : ' (every change)')];
             case 'install_packages':
+                if (Projects::IsPrepared($root))
+                    return $out + ['summary' => "Prepare $name's app folder (" . Projects::PREPARE . ': makes ' . Projects::PREPARED . '/ and installs its packages)'];
                 return is_file("$root/composer.json") ? $out + ['summary' => "Install $name's packages (composer install)"] : null;
             case 'write_file':
                 $full = $path !== '' ? Projects::Resolve($root, $path) : null;
