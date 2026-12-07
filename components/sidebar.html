@@ -6,13 +6,20 @@
     <a class="nav-link" class:active="{sidebar[runtimes]}" href="/runtimes"><span class="nav-icon" aria-hidden="true">⬢</span> PHP runtimes</a>
     <a class="nav-link" class:active="{sidebar[github]}" href="/github"><span class="nav-icon" aria-hidden="true">⎇</span> GitHub</a>
 
-    <h2>Your apps</h2>
+    <div class="apps-head">
+        <h2>Your apps</h2>
+        <if cond="{sidebar[apps]}">
+            <button type="button" class="icon-button" data-fetch-all title="Fetch all: ask every app's remote what's new (changes nothing here)">⟳</button>
+            <button type="button" class="icon-button" data-pull-all title="Pull all: bring every app up to date with its remote (fast-forward only)">⇣</button>
+        </if>
+    </div>
     <ul class="apps">
         <foreach collection="{sidebar[apps]}" as="app">
             <li class="app-link" class:active="{app[active]}" class:missing="{app[missing]}">
                 <a href="{app[url]}" title="{app[path]}">
                     <span class="nav-icon" aria-hidden="true"><if cond="{app[missing]}">?<elseif cond="{app[kind]}" eq="xepress" />📰<elseif cond="{app[kind]}" eq="console" />⌨️<elseif cond="{app[kind]}" eq="source" />⚒<else />▢</if></span>
                     <span class="app-text"><span class="app-name">{app[name]}</span><span class="app-detail">{app[detail]}</span></span>
+                    <span class="sync" data-sync="{app[path]}" hidden></span>
                 </a>
                 <if cond="{app[missing]}"><button type="button" class="icon-button" data-forget="{app[path]}" title="Take it off the list (its folder is gone)">✕</button></if>
             </li>

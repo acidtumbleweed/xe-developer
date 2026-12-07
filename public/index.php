@@ -616,6 +616,38 @@ try
         json_out($status);
     }
 
+    // Every app's Git state for the sidebar (no network: as of each one's last fetch).
+    if ($method === 'GET' && $path === '/api/git/summary')
+    {
+        $out = [];
+        if (Git::Available())
+            foreach ($store->Projects() as $p)
+                if (is_dir($p))
+                    $out[$p] = Git::Sync($p);
+        json_out(['apps' => $out, 'running' => $jobs->Running('git-all') !== null]);
+    }
+
+    if ($method === 'POST' && ($path === '/api/git/fetch-all' || $path === '/api/git/pull-all'))
+    {
+        if (!Git::Available())
+            fail('Git isn\'t installed (see Setup).');
+        if ($jobs->Running('git-all'))
+            fail('Fetch all or Pull all is running already.');
+        $names = [];
+        foreach ($store->Projects() as $p)
+            if (is_dir($p))
+            {
+                if ($jobs->Running('git', $p))
+                    fail('Wait for the Git job that\'s running in ' . basename($p) . ' to finish.');
+                $names[$p] = Projects::Inspect($p)['name'] ?? basename($p);
+            }
+        $pull = $path === '/api/git/pull-all';
+        $steps = $pull ? Git::PullAllSteps($names) : Git::FetchAllSteps($names);
+        if ($steps === [])
+            fail($pull ? 'None of your apps follows a branch on a remote.' : 'None of your apps has a remote to fetch from.');
+        json_out(['job' => $jobs->Start($pull ? 'Pull all' : 'Fetch all', $steps, ['kind' => 'git-all'], Git::ENV + ['GH_PROMPT_DISABLED' => '1'])]);
+    }
+
     if ($method === 'GET' && $path === '/api/git/diff')
     {
         $project = project_at($store, $_GET['p'] ?? null);
@@ -631,8 +663,8 @@ try
             fail('Git isn\'t installed (see Setup).');
         if (in_array($m[1], ['pull', 'push', 'fetch', 'publish'], true))
         {
-            if ($jobs->Running('git', $root))
-                fail('Wait for the Git job that\'s running in this app to finish.');
+            if ($jobs->Running('git', $root) || $jobs->Running('git-all'))
+                fail('Wait for the Git job that\'s running to finish.');
             $steps = match ($m[1])
             {
                 'pull' => Git::PullSteps($root),

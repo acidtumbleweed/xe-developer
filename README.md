@@ -77,6 +77,7 @@ xe-market checks against the public key in its listing.
 | **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app is added to your list); one-click clones of phpxe and phpxe-desktop |
 | **An app** | Run ⚙ and Build ⚙ (with saved options), 🚀 Release (opens it in xe-deploy), Edit files, Doctor; tabs Overview, Git, Plugins, Manifest |
 | **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines |
+| **Your apps** (sidebar) | Each app's Git state as of its last fetch: ✓ up to date, ↓n out of date (to pull), ↑n not pushed, both = diverged, `local` = no remote branch, • = changes not committed (hover for details). ⟳ **Fetch all** asks every remote; ⇣ **Pull all** brings every app up to date, fast-forward only (one with commits of its own is left for its Git tab). One that fails doesn't stop the rest |
 | **Terminal** | Ctrl+` on any page: real shells docked at the bottom, tabs per app, they keep running between pages |
 
 ### Run and Build options

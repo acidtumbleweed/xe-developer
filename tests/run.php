@@ -315,6 +315,65 @@ test('Git: push steps set up the upstream the first time', function () use ($tmp
     same(0, $s['ahead']);
 });
 
+test('Git: every app\'s state against its remote; Fetch all and Pull all go on past one that fails', function () use ($tmp) {
+    $root = "$tmp/repo";                       // the earlier test's repository, pushed to $tmp/remote.git
+    $other = "$tmp/other";
+    exec('git clone -q -b main ' . escapeshellarg("$tmp/remote.git") . ' ' . escapeshellarg($other));
+    same('current', Git::Sync($root)['state']);
+    same('current', Git::Sync($other)['state']);
+    same(['state' => 'none'], Git::Sync("$tmp/jobs"));
+
+    // A new commit pushed from the other clone: $root only knows after a fetch.
+    file_put_contents("$other/more.txt", "more\n");
+    Git::Commit($other, 'More', null);
+    Git::Run($other, ['push', '-q']);
+    $local = "$tmp/local";
+    mkdir($local);
+    Git::Init($local);                           // no remote: left out of both
+    $broken = "$tmp/broken";
+    exec('git clone -q -b main ' . escapeshellarg("$tmp/remote.git") . ' ' . escapeshellarg($broken));
+    Git::Run($broken, ['remote', 'set-url', 'origin', "$tmp/gone.git"]);
+    $apps = [$broken => 'Broken', $root => 'Repo', $local => 'Local', "$tmp/jobs" => 'Not git'];
+    same('local', Git::Sync($local)['state']);
+
+    $run = function (array $steps) use ($tmp) {
+        $jobs = new Jobs("$tmp/jobs-all");
+        $id = $jobs->Start('All', $steps, ['kind' => 'git-all'], Git::ENV);
+        for ($i = 0; $i < 200 && $jobs->Get($id)['state'] === 'running'; $i++)
+            usleep(50000);
+        return $jobs->Get($id);
+    };
+    $steps = Git::FetchAllSteps($apps);
+    same(['git fetch: Broken', 'git fetch: Repo'], array_column($steps, 'label'));
+    $job = $run($steps);
+    same('failed', $job['state'], 'one failed, so the job did');
+    check(str_contains($job['log'], 'git fetch: Repo') && str_contains($job['log'], "1 of 2 didn't work"), $job['log']);
+    $s = Git::Sync($root);
+    same('behind', $s['state'], 'the other one was still fetched');
+    same(1, $s['behind']);
+    check($s['fetched'] !== null);
+
+    file_put_contents("$root/mine.txt", "mine\n");
+    check(Git::Sync($root)['changed'], 'changed files show');
+    $job = $run(Git::PullAllSteps([$root => 'Repo', $local => 'Local']));
+    same('ok', $job['state'], $job['log']);
+    $s = Git::Sync($root);
+    same('current', $s['state']);
+    check(is_file("$root/more.txt"), 'pulled');
+
+    // One with a commit of its own and one to pull: not merged by Pull all.
+    Git::Commit($root, 'Mine', ['mine.txt']);
+    file_put_contents("$other/again.txt", "again\n");
+    Git::Commit($other, 'Again', null);
+    Git::Run($other, ['push', '-q']);
+    Git::Run($root, ['fetch', '-q']);
+    same('diverged', Git::Sync($root)['state']);
+    $job = $run(Git::PullAllSteps([$root => 'Repo']));
+    same('failed', $job['state']);
+    same('diverged', Git::Sync($root)['state'], 'no merge made');
+    Git::Run($root, ['reset', '-q', '--hard', 'origin/main']);
+});
+
 test('GitHub: sources, clone folders and gh\'s messages', function () use ($tmp) {
     check(GitHub::ValidSource('acidtumbleweed/xe-developer'));
     check(GitHub::ValidSource('https://github.com/a/b.git'));

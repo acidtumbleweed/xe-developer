@@ -75,6 +75,14 @@ select { padding-right: 6px; cursor: pointer; }
 .sidebar .hint { color: var(--muted); margin: 0 8px; font-size: 13px; }
 .sidebar .link-button { margin: 6px 8px; align-self: flex-start; }
 .apps { list-style: none; margin: 0; padding: 0; }
+.apps-head { display: flex; align-items: center; gap: 2px; margin: 18px 4px 6px 0; }
+.apps-head h2 { flex: 1; margin: 0 8px; }
+.apps-head .icon-button { padding: 2px 7px; font-size: 14px; }
+.sync { flex: none; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sync.current { color: var(--good, #4cc38a); border-color: currentColor; }
+.sync.behind { color: #e6b450; border-color: currentColor; }
+.sync.ahead { color: var(--accent); border-color: currentColor; }
+.sync.diverged { color: var(--bad, #ef6461); border-color: currentColor; }
 .app-link { display: flex; align-items: center; border-radius: 6px; }
 .app-link a { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; padding: 6px 8px; color: var(--text); text-decoration: none; }
 .app-link.missing { opacity: 0.5; }

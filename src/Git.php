@@ -250,7 +250,74 @@ final class Git
             file_put_contents("$root/.gitignore", "/vendor/\n/build/\n/dist/\n/storage/\n");
     }
 
+    /**
+     * Where a repository stands against its upstream as of its last fetch (no network): state none (not a repository),
+     * local (no upstream), current, behind, ahead or diverged; plus ahead/behind counts and whether files changed.
+     */
+    public static function Sync(string $root): array
+    {
+        if (!is_dir("$root/.git") && !is_file("$root/.git"))
+            return ['state' => 'none'];
+        $r = self::Run($root, ['status', '--porcelain=v2', '--branch', '--untracked-files=normal'], 10);
+        if ($r['code'] !== 0)
+            return ['state' => 'none'];
+        $upstream = null;
+        $ahead = $behind = 0;
+        $changed = false;
+        $branch = null;
+        foreach (explode("\n", $r['out']) as $line)
+        {
+            if (str_starts_with($line, '# branch.head '))
+                $branch = substr($line, 14);
+            elseif (str_starts_with($line, '# branch.upstream '))
+                $upstream = substr($line, 18);
+            elseif (str_starts_with($line, '# branch.ab ') && preg_match('/\+(\d+) -(\d+)/', $line, $m))
+                [$ahead, $behind] = [(int)$m[1], (int)$m[2]];
+            elseif ($line !== '' && $line[0] !== '#')
+                $changed = true;
+        }
+        $state = $upstream === null ? 'local' : ($ahead && $behind ? 'diverged' : ($behind ? 'behind' : ($ahead ? 'ahead' : 'current')));
+        $fetched = @filemtime(self::GitDir($root) . '/FETCH_HEAD') ?: null;
+        return ['state' => $state, 'ahead' => $ahead, 'behind' => $behind, 'changed' => $changed, 'branch' => $branch === '(detached)' ? null : $branch, 'upstream' => $upstream, 'fetched' => $fetched];
+    }
+
+    private static function GitDir(string $root): string
+    {
+        if (is_dir("$root/.git"))
+            return "$root/.git";
+        // A worktree or submodule: .git is a file naming the folder.
+        $line = trim((string)@file_get_contents("$root/.git"));
+        $dir = str_starts_with($line, 'gitdir: ') ? substr($line, 8) : '';
+        return $dir !== '' && !str_starts_with($dir, '/') ? "$root/$dir" : $dir;
+    }
+
     // region jobs (they talk to the remote)
+
+    /** Fetch all: every repository with a remote, one after another; one that fails doesn't stop the rest. */
+    public static function FetchAllSteps(array $projects): array
+    {
+        $steps = [];
+        foreach ($projects as $root => $name)
+            if (self::Sync($root)['state'] !== 'none' && trim(self::Run($root, ['remote'])['out']) !== '')
+                $steps[] = ['label' => "git fetch: $name", 'argv' => ['git', 'fetch', '--all', '--prune'], 'cwd' => $root, 'keep_going' => true];
+        return $steps;
+    }
+
+    /**
+     * Pull all: every repository whose branch follows one, fast-forward only (one with commits of its own isn't merged
+     * behind your back: pull it on its own page). Up to date ones are fetched too, so they come out current.
+     */
+    public static function PullAllSteps(array $projects): array
+    {
+        $steps = [];
+        foreach ($projects as $root => $name)
+        {
+            $s = self::Sync($root);
+            if (in_array($s['state'], ['current', 'behind', 'ahead', 'diverged'], true))
+                $steps[] = ['label' => "git pull: $name", 'argv' => ['git', 'pull', '--ff-only', '--no-edit'], 'cwd' => $root, 'keep_going' => true];
+        }
+        return $steps;
+    }
 
     public static function PullSteps(string $root): array
     {

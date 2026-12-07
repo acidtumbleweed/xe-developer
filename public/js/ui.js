@@ -157,11 +157,62 @@ export async function openApp(path) {
   }
 }
 
+// Each app's Git state in the sidebar, as of its last fetch: ✓ up to date, ↓ behind, ↑ ahead, ↕ both, • changes here.
+const SYNC_TEXT = {
+  current: () => '✓',
+  behind: (s) => `↓${s.behind}`,
+  ahead: (s) => `↑${s.ahead}`,
+  diverged: (s) => `↑${s.ahead} ↓${s.behind}`,
+  local: () => 'local',
+};
+function syncTitle(s) {
+  const on = s.branch ? `${s.branch}` : 'no branch';
+  const when = s.fetched ? ` Last fetched ${new Date(s.fetched * 1000).toLocaleString()}.` : ' Never fetched.';
+  const what = {
+    current: `Up to date with ${s.upstream}.`,
+    behind: `Out of date: ${s.behind} commit${s.behind === 1 ? '' : 's'} on ${s.upstream} to pull.`,
+    ahead: `${s.ahead} commit${s.ahead === 1 ? '' : 's'} not pushed to ${s.upstream} yet.`,
+    diverged: `Out of date: ${s.behind} to pull and ${s.ahead} of its own (pull it on its page).`,
+    local: 'Its branch doesn\'t follow one on a remote.',
+  }[s.state];
+  return `${on}: ${what}${s.changed ? ' Has changes not committed.' : ''}${s.state === 'local' ? '' : when}`;
+}
+async function loadSync() {
+  const marks = qsa('[data-sync]');
+  if (!marks.length) return;
+  let r;
+  try { r = await get('/api/git/summary'); } catch { return; }
+  for (const m of marks) {
+    const s = r.apps[m.dataset.sync];
+    if (!s || s.state === 'none') { m.hidden = true; continue; }
+    m.className = `sync ${s.state}`;
+    m.textContent = SYNC_TEXT[s.state](s) + (s.changed ? ' •' : '');
+    m.title = syncTitle(s);
+    m.hidden = false;
+  }
+}
+async function syncAll(url) {
+  const buttons = qsa('[data-fetch-all], [data-pull-all]');
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const r = await api(url);
+    await watchJob(r.job);
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+    loadSync();
+  }
+}
+
 function wireSidebar() {
   qsa('[data-open-app]').forEach((b) => b.addEventListener('click', async () => {
     const path = await pickFolder('Open an app\'s folder');
     if (path) openApp(path);
   }));
+  qsa('[data-fetch-all]').forEach((b) => b.addEventListener('click', () => syncAll('/api/git/fetch-all')));
+  qsa('[data-pull-all]').forEach((b) => b.addEventListener('click', () => syncAll('/api/git/pull-all')));
+  loadSync();
   qsa('[data-forget]').forEach((b) => b.addEventListener('click', async () => {
     await api('/api/projects/remove', { path: b.dataset.forget });
     b.closest('li').remove();

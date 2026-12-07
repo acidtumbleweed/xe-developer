@@ -19,6 +19,8 @@ $finish = function (array $exit) use ($base) {
 };
 
 $steps = $spec['steps'] ?? [];
+// A step with keep_going (e.g. one app of Fetch all) that fails is counted, and the next step runs anyway.
+$failedSteps = [];
 foreach ($steps as $i => $step)
 {
     $label = $step['label'] ?? implode(' ', $step['argv'] ?? []);
@@ -51,12 +53,24 @@ foreach ($steps as $i => $step)
         exit(1);
     }
     $code = proc_close($p);
+    if ($code !== 0 && !empty($step['keep_going']))
+    {
+        file_put_contents($log, "\n✗ That ended with code $code: going on with the rest.\n", FILE_APPEND);
+        $failedSteps[] = $label;
+        continue;
+    }
     if ($code !== 0)
     {
         file_put_contents($log, "\n✗ That ended with code $code.\n", FILE_APPEND);
         $finish(['code' => $code, 'step' => $i]);
         exit(1);
     }
+}
+if ($failedSteps !== [])
+{
+    file_put_contents($log, "\n✗ " . count($failedSteps) . " of " . count($steps) . " didn't work:\n  " . implode("\n  ", $failedSteps) . "\n", FILE_APPEND);
+    $finish(['code' => 1, 'failed' => $failedSteps]);
+    exit(1);
 }
 file_put_contents($log, "\n✓ Done.\n", FILE_APPEND);
 $finish(['code' => 0]);
