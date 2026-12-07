@@ -68,8 +68,12 @@ dist/notes  =  [ phpxe-desktop launcher ][ zip: app/ + runtime/ (PHP) ][ length 
   webview** (WebKitGTK on Linux; WebView2 and WKWebView later) on the app's start page.
 - Only the app's own windows get answers. The first page carries a token for this run, which becomes a cookie, and
   every other request without it gets a 403. The Host header must be the address itself.
-- PHP runs the app's front controller (`entry`) for every request that isn't a file under `docroot`. PHP files are
-  never served as text.
+- PHP runs the app's front controller (`entry`) for every request that isn't a file under `docroot`. PHP files and
+  hidden files (`.env`, `.git/…`; `.well-known/` is allowed) are never served: those requests go to the entry.
+- Files are served with an ETag and Last-Modified, so a page loaded again gets `304 Not Modified` instead of the whole
+  file, and with byte ranges (`206`), so audio and video can seek.
+- Files under `mounts` hold what people saved or downloaded, so HTML, SVG and XML from there are sent with
+  `Content-Security-Policy: sandbox`: opened in a window, they can't run scripts as the app.
 - The app keeps lasting things in `~/.local/share/<id>` and rebuildable things in `~/.cache/<id>`.
 - A page that hangs or crashes comes back by itself: the window checks every 5 seconds that the page still answers
   (a trivial script), and when it hasn't for 15 seconds (a video decoder that locked up, a script that never returns),
@@ -146,7 +150,7 @@ An app is a folder with a `phpxe-desktop.json`:
 | `php.port` | A fixed port (default: one derived from the id, the same every run while it's free, so the window's localStorage stays). |
 | `window.*` | `title` (default: the page's `<title>`), `width`, `height`, `minWidth`, `minHeight`, `resizable`, `fullscreen`, `maximized`, `decorations`, `icon` (PNG or SVG), `background` (`#rrggbb` while loading), `contextMenu` (the browser's right-click menu; text fields always keep theirs), `thirdPartyCookies` (let other sites' frames inside the app keep cookies; WebKitGTK refuses them by default, and some embedded players need them to play). |
 | `env` | Environment for PHP. Values may use `{data}`, `{cache}`, `{app}`, `{home}`, `{downloads}`, `{version}` and `{hash}` (the package's hash; empty while developing). |
-| `mounts` | URL prefixes served from folders outside the app, such as `{"/uploads": "{data}/uploads"}`. Only files inside them are served. |
+| `mounts` | URL prefixes served from folders outside the app, such as `{"/uploads": "{data}/uploads"}`. Only files inside them are served; HTML/SVG/XML from them can't run scripts (sandboxed). |
 | `folders` | Folders to create before the app starts. |
 | `singleInstance` | A second start goes to the running app (default `true`). |
 | `background.*` | `tray` (an icon in the tray with Open and Quit; closing the last window leaves it running there), `keepRunning` (default: `tray`; without a tray, closing minimises instead), `autostart` (start at login without a window, from the install on; the person can switch it off). See [Background apps](#background-apps). |
@@ -393,7 +397,9 @@ work, with the user's own rights.
 
 ## The OS from JavaScript
 
-`window.phpxe` is defined on the app's own pages only. Every call returns a promise.
+`window.phpxe` is defined on the app's own pages only. Every call returns a promise. Frames inside a page (an
+`<iframe>` of another site, a sandboxed preview) don't get it: each window's bridge carries a secret for that window,
+and a message without it is ignored.
 
 ```js
 await phpxe.app.info();                         // {id, name, version, data, cache, …}

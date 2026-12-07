@@ -1,6 +1,6 @@
 {
     "phpxe": {
-        "commit": "01562a0b01be",
+        "commit": "400276ae0d7d",
         "chapters": [
             {
                 "slug": "what-is-phpxe",
@@ -215,7 +215,7 @@
         ]
     },
     "phpxe-desktop": {
-        "commit": "7a15bf7e87a3",
+        "commit": "d0b33ca2766c",
         "chapters": [
             {
                 "slug": "what-is-phpxe-desktop",

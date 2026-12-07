@@ -143,6 +143,21 @@ $ctx->Set('comment', '<script>alert("hi")</script>')
 <div><em>Trusted</em> markup</div>
 ```
 
+**URLs from variables are checked.** In `href`, `src`, `action`, `formaction`, `poster`, `cite`, `ping`,
+`xlink:href` and the like, a value that comes (even partly) from a variable must be a relative URL, use `http`,
+`https`, `mailto`, `tel`, `sms` or `ftp`, or be a `data:` image (not SVG), audio or video. Anything else
+(`javascript:`, `vbscript:`, `data:text/html`, however it's spelled or encoded) is written as
+`about:invalid#unsafe-url`. A URL written entirely in the template isn't checked. An app that links to its own
+scheme adds it once at start-up: `Runtime::$urlSchemes[] = 'notes';`.
+
+```html
+<a href="{link}">Open</a>      <!-- link = "javascript:alert(1)" → <a href="about:invalid#unsafe-url">Open</a> -->
+```
+
+What escaping can't make safe, so never fill from untrusted text: event handlers (`onclick="{x}"`: the value is
+JavaScript), `style="{x}"`, and the inside of `<script>` and `<style>`. Pass data to scripts through a
+`data-*` attribute and read it with `dataset`.
+
 Braces are only treated as a variable when they look like one, and never inside comments, `<script>` or `<style>`.
 So CSS, JavaScript and JSON are safe to write as normal. Write `\{name}` for a literal `{name}` (a backslash only
 escapes something that would otherwise be a variable; `&#123;name}` works too).
@@ -635,7 +650,9 @@ $compiler = new Compiler(CompilerConfiguration::FromFile('phpxe.json'));
 $compiler->Build('pages', 'build');   // ['com/site-layout', 'index']
 ```
 
-Pages mirror their folders (`pages/blog/post.html` → `build/blog/post.php`).
+Pages mirror their folders (`pages/blog/post.html` → `build/blog/post.php`). A build lists what it wrote in
+`build/.phpxe-build.json`, and the next build removes the assemblies of pages and components that are gone (only
+those: other files in the folder are left alone).
 
 | `--format` | What it writes | Use it |
 |---|---|---|
@@ -775,6 +792,11 @@ $loader->Context('index')                 // loads build/index.php (and build/co
 
 Use `->Render()` instead of `->Execute()` to get the HTML as a string. If the build contains plugin runtime code,
 the loader includes `build/runtime.php` for you.
+
+A name is a path inside the build (`index`, `blog/post`). Names with `..`, a hidden segment (`.env`), a leading
+`/`, `\` or `:` are refused with an `AssemblyException` before any file is read, so routing a request straight to a
+page (`$loader->Context($_GET['page'] ?? 'index')`) can't load a file outside the build. A name that is fine but
+missing throws too: catch it and answer 404.
 
 ### Values you can set
 
