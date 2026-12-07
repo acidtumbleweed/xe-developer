@@ -1,0 +1,105 @@
+# Values and types
+
+How strings, numbers, booleans, null, arrays and objects print, test, loop and index.
+
+Everything you `Set()` on a context becomes an `IVariable`. This chapter is the reference for how each kind of PHP value prints, tests, loops and indexes.
+
+## The table
+
+| PHP value | Prints as | In `<if>` | `<foreach>` | `{x[key]}` |
+|---|---|---|---|---|
+| `'text'` | escaped text | true unless `''` (`'0'` is true) | error | missing |
+| `42`, `0` | `42`, `0` | true unless `0` | error | missing |
+| `2.5`, `2.0` | `2.5`, `2` | true unless `0.0` | error | missing |
+| `true`, `false` | `true`, `false` | itself | error | missing |
+| `null` | nothing | false | an empty list | missing |
+| `['a', 'b']` | `a b` | true unless `[]` | the items | the item |
+| `['k' => 'v', 'j' => 'w']` | `v w` | true unless `[]` | the values, keys as `key` | the item |
+| `ArrayAccess` object | its `__toString()`, or nothing | true; a `Countable` one only when not empty | if `Traversable` | `offsetGet` |
+| other object | its `__toString()`, or nothing | true; a `Countable` one only when not empty | if `Traversable` | the property |
+| `HtmlVariable` | as is, **not** escaped | true unless empty | error | missing |
+
+"Missing" means `{x[key]}` throws `Undefined index`, `{x[key]?}` prints nothing, and in a condition it's false.
+
+## Strings
+
+Printed escaped. An empty string is false, any other string is true, including `'0'` and `'false'`. Compared with `eq`/`gt`/…, a string that's a number compares as a number (`'10'` gt `9`), otherwise as text.
+
+## Numbers
+
+Integers print as they are. Floats print in PHP's shortest form: `2.0` prints `2`, `0.1 + 0.2` prints `0.3`. **Format numbers in PHP** when the format matters (money, percentages, thousands separators): `number_format($price, 2)`.
+
+## Booleans
+
+Print as `true`/`false`, which is what `aria-expanded`, `aria-hidden` and data attributes usually want. In a comparison, a boolean compares the other side by truthiness: `true` eq `'yes'` is true.
+
+## null
+
+Exists, prints nothing and is false. As a loop's collection, `null` is an empty list, the same as `[]`. Setting a variable to `null` is the way to say "nothing" without the `?`:
+
+```php
+$context->Set('error', $error ?? null);
+```
+
+```html
+<if cond="{error}"><p class="error">{error}</p></if>
+```
+
+## Arrays
+
+A **list** loops item by item with keys 0, 1, 2…; a **map** loops its values with its keys. Either indexes with `[key]`. Printing an array joins its values with spaces, which suits class lists:
+
+```php
+$context->Set('classes', ['card', 'card-wide']);
+```
+
+```html
+<div class="{classes}">        →  <div class="card card-wide">
+```
+
+## Objects
+
+Indexes read **public properties** (or `__get` with `__isset`), so records from your database layer work as they are:
+
+```php
+final class Post { public function __construct(public string $title, public string $slug) {} }
+```
+
+```html
+<a href="/blog/{post[slug]}">{post[title]}</a>
+```
+
+Objects that implement `ArrayAccess` are indexed through it instead, and those that implement `Traversable` (`ArrayObject`, iterators, generators) can be looped. A **generator** is read into an array before the loop (phpxe needs to know which item is last), and can only be looped once.
+
+Methods can't be called from a template. Expose what the template needs as properties, or prepare an array:
+
+```php
+$context->Set('post', ['title' => $post->Title(), 'date' => $post->Date()->format('j M Y')]);
+```
+
+An object prints its `__toString()`; one without it prints nothing.
+
+## Trusted markup
+
+`HtmlVariable` is the one value that isn't escaped. See [Escaping and trusted HTML](chapter phpxe-escaping-and-trusted-html).
+
+```php
+use Acidtumbleweed\Phpxe\Assembly\Variable\Variables\HtmlVariable;
+
+$context->Set('body', new HtmlVariable($cleanedHtml));
+```
+
+## The variable classes
+
+In component classes, patterns and inputs you meet the variables themselves. Every one implements `IVariable`:
+
+| Method | Returns |
+|---|---|
+| `GetValue()` | the PHP value |
+| `HasValue()` | whether it holds something other than null |
+| `IsTruthy()` | how it behaves in `<if>` |
+| `__toString()` | the text form, **unescaped** |
+
+The classes (`Acidtumbleweed\Phpxe\Assembly\Variable\Variables\…`) are `StringVariable`, `IntVariable`, `FloatVariable`, `BoolVariable`, `ArrayVariable`, `ObjectVariable` and `HtmlVariable`. `Variables::From($value)` makes the right one for any PHP value, and passes an `IVariable` through unchanged. Objects that are `Countable` (an `ArrayObject`, a collection class) are true only when they hold something, like arrays.
+
+Next: [Runtime errors](chapter phpxe-runtime-errors).

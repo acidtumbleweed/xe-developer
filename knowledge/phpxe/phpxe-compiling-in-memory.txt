@@ -1,0 +1,110 @@
+# Compiling in memory
+
+Compile and render templates from PHP, with components, a configuration built in code, and the errors you can expect.
+
+Most sites compile ahead of time with `phpxe build`. But the compiler is an ordinary PHP library, and compiling in memory is the quickest way to try something, the natural way to test templates, and what an application does when people edit templates while it runs.
+
+## Compile and render
+
+```php
+use Acidtumbleweed\Phpxe\Compiler\Compiler;
+
+$compiler = new Compiler();
+$assembly = $compiler->Compile('<p>Hello, {name}!</p>', 'hello.html');
+
+echo $assembly->CreateContext()->Set('name', 'Ann')->Render();     // <p>Hello, Ann!</p>
+```
+
+`Compile($source, $sourceName)` takes the markup and a name used in error messages (a file name, usually). `CompileFile($path)` reads a file and uses its path as the name.
+
+A `Compiler` with no configuration knows the built-in patterns (`if`, `foreach` and the rest) and no components.
+
+## With components
+
+Give the compiler a configuration, the same one `phpxe.json` describes:
+
+```php
+use Acidtumbleweed\Phpxe\Compiler\CompilerConfiguration;
+
+$config = CompilerConfiguration::FromFile(__DIR__ . '/phpxe.json');
+// or: CompilerConfiguration::FromArray(['componentDirectory' => 'components'], __DIR__);
+
+$compiler = new Compiler($config);
+$assembly = $compiler->Compile('<card title="Hi">Body</card>', 'test.html');
+
+echo $assembly->CreateContext($compiler->Loader())->Render();
+```
+
+Components are compiled when a template first uses them, once per `Compiler`. A component that isn't embedded is looked up by the runtime when the page runs, so the context needs a **loader** that knows it. `$compiler->Loader()` returns an `AssemblyLoader` with every component compiled so far registered under `com/<name>`. Forget it, and rendering stops:
+
+```
+Component 'card' is not embedded and no AssemblyLoader was provided to load it.
+```
+
+(With `"embedComponents": true` every component is copied into the page, so no loader is needed.)
+
+`FromArray` resolves relative paths against the folder you give it (the current directory if you give none). Plugins are looked for in `<that folder>/vendor` unless you set `"plugins": false`; `new CompilerConfiguration()` loads none.
+
+## Building the configuration in code
+
+Everything `phpxe.json` can say, you can say in PHP:
+
+```php
+use Acidtumbleweed\Phpxe\Compiler\Component\ComponentDefinition;
+
+$config = (new CompilerConfiguration())
+    ->DiscoverComponents(__DIR__ . '/components')                      // every .html file, named after the file
+    ->AddComponent(ComponentDefinition::FromTemplateFile('ui-badge', __DIR__ . '/ui/badge.html'))
+    ->AddComponent(ComponentDefinition::FromClass('user-avatar', \App\Components\Avatar::class, __DIR__ . '/ui/avatar.html'))
+    ->AddPlugin(__DIR__ . '/vendor/acidtumbleweed/phpxe-bulma');      // a plugin folder, with its prefix
+```
+
+`AddPattern()` and `AddInput()` are covered in [Custom elements](chapter phpxe-custom-elements) and [Custom inputs](chapter phpxe-custom-inputs).
+
+## Compile errors
+
+Compiling throws as soon as something's wrong:
+
+| Exception | When |
+|---|---|
+| `Acidtumbleweed\Phpxe\Parser\ParseException` | the markup can't be read: an unterminated attribute, PHP tags |
+| `Acidtumbleweed\Phpxe\Compiler\CompileException` | it reads, but means nothing valid: an unclosed `<if>`, a missing `as`, a component using itself |
+
+Both messages end with `(name:line:column)`:
+
+```php
+try {
+    $compiler->Compile("<ul>\n  <foreach collection=\"{x}\">", 'list.html');
+} catch (\Acidtumbleweed\Phpxe\Compiler\CompileException $e) {
+    echo $e->getMessage();     // <foreach> requires a as="..." attribute (list.html:2:3)
+}
+```
+
+An application that compiles templates people write (a CMS theme editor, say) shows that message as it is: it already names the line.
+
+## Running compiled code natively in memory
+
+`Compile()` returns an assembly that the runtime **interprets**. `phpxe build` normally writes generated PHP code instead, which is faster. To test exactly what a build would run, convert in memory:
+
+```php
+use Acidtumbleweed\Phpxe\Compiler\Export\NativeExporter;
+
+$native = NativeExporter::Load($compiler->Compile($source, 'page.html'));
+echo $native->CreateContext($compiler->Loader())->Render();
+```
+
+phpxe's own test suite runs every test both ways ([Testing templates](chapter phpxe-testing-templates)).
+
+## Saving in-memory assemblies
+
+An application that compiles at runtime should still save what it compiles, so it compiles once and not on every request. Export with any exporter and load with a matching loader:
+
+```php
+use Acidtumbleweed\Phpxe\Compiler\Export\NativeExporter;
+
+(new NativeExporter())->ExportAssembly($assembly, $buildDir . '/page');     // writes page.php
+```
+
+Or compile a whole folder with `Build()`, which is what `phpxe build` calls; see [Building a site](chapter phpxe-building-a-site).
+
+Next: [Building a site](chapter phpxe-building-a-site).

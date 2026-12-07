@@ -1,0 +1,85 @@
+# Passing attributes through
+
+{...rest} writes every attribute the template doesn't use; {...attributes} and {attributes[x]} give you all of them.
+
+A button component knows about its label and its style. It shouldn't need to know about `type`, `id`, `disabled`, `data-*`, `aria-*` and every other attribute a caller might want on the real `<button>`. `{...rest}` passes all of those through.
+
+## `{...rest}`
+
+`components/ui-button.html`:
+
+```html
+<a href="{href}" class="btn {class?}" {...rest}><if cond="{icon}"><i class="icon-{icon}"></i></if>{label}</a>
+```
+
+```html
+<ui-button href="/" label="Home" icon="house" class="big" id="home" data-n="{n}" hidden="{f}" aria-current="page" />
+```
+
+With `n` = 1 and `f` = false:
+
+```html
+<a href="/" class="btn big" id="home" data-n="1" aria-current="page"><i class="icon-house"></i>Home</a>
+```
+
+`{...rest}` wrote every attribute **the template doesn't use by name**: `href`, `class`, `label` and `icon` appear in the template, so they aren't repeated. The rest went through with the same rules as any spread:
+
+- `true` (or a bare attribute) is written bare: `disabled`;
+- `false` and `null` are left out: `hidden="{f}"` vanished;
+- a list is joined with spaces;
+- values are escaped;
+- names are checked: a key with a space, a quote, `<`, `>`, `/` or `=` stops the render, so data can't add attributes.
+
+A `class` the caller gives joins the element's own class rather than becoming a second `class` attribute (browsers ignore a second one). With a template `<div class="box" {...rest}>`, `class="mt-4"` gives `<div class="box mt-4">`. That's true for any spread on an element that has a class, so a template doesn't need `{class?}` for it; when it does use `{class?}`, the name still appears once.
+
+"Uses by name" means anywhere in the template: printed (`{label}`), optional (`{class?}`), in a condition (`cond="{icon}"`), or in an index (`{post[title]}` uses `post`).
+
+## `{...attributes}` and `{attributes[name]}`
+
+`{...attributes}` spreads **every** attribute the component was given, used or not. `{attributes[name]}` reads one by name, which is handy for names that aren't valid variable names or that you want to test without making them "used":
+
+```html
+<!-- components/x-link.html -->
+<a {...attributes}>{attributes[label]}</a>
+```
+
+```html
+<x-link label="Docs" href="/docs" />
+```
+
+```html
+<a label="Docs" href="/docs">Docs</a>
+```
+
+Like any variable, `{attributes[missing]}` is an error and `{attributes[missing]?}` prints nothing.
+
+## Only inside components
+
+`{...rest}` and `{...attributes}` mean something only in a component's template. In a page they stop the render:
+
+```
+{...rest} and {...attributes} can only be used inside a component template.
+```
+
+A spread can't be used on a component tag either (a component's attributes have to be known when it's compiled):
+
+```
+Component <x-card> can not have a dynamic attribute name ({...link})
+```
+
+To hand a component a set of attributes built in PHP, pass the array as one attribute and spread it inside:
+
+```html
+<ui-link label="Docs" extra="{link[attrs]}" />
+```
+
+```html
+<!-- components/ui-link.html -->
+<a {...extra}>{label}</a>
+```
+
+## Component classes and consumed attributes
+
+A component with a PHP class may read attributes itself (a `size` that becomes a CSS class, for example). The class can declare them as **consumed**, and `{...rest}` leaves them out too, even though the template never mentions them. [Component classes](chapter phpxe-component-classes) shows how; the Bulma plugin uses it for every modifier like `color="primary"`.
+
+Next: [Scope](chapter phpxe-scope).

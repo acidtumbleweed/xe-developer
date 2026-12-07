@@ -1,0 +1,68 @@
+# How phpxe works inside
+
+Parsing, compiling, assemblies, exporting and running, and why each part is built the way it is.
+
+You don't need to know any of this to use phpxe. It helps when you write patterns or inputs, read a stack trace, or wonder why something behaves as it does.
+
+## The pipeline
+
+```
+template ──Parser──► nodes ──CompileContext──► instructions ──► Assembly
+                                                                   │
+                     ┌─────── exporter (native | php | pxe) ◄──────┘
+                     ▼
+                  build/*.php ──importer──► Assembly ──CreateContext──► Context ──Render──► HTML
+```
+
+## 1. Parsing
+
+The parser reads the source once, left to right, and produces a flat list of nodes: `TextNode`s and `ElementNode`s (open, self-closing or end), each with its position. Attribute values and text are split into `TextValue` and `InputValue` segments wherever a delimited handle matches its pattern. Comments, `<script>` and `<style>` are raw text. Nothing is interpreted: the parser doesn't know `<if>` from `<div>`.
+
+## 2. Compiling
+
+`CompileContext` walks the nodes with a stack of **open phpxe elements** (patterns and components) only. Ordinary HTML tags aren't tracked at all: they're copied as text, verbatim. That's why unclosed `<li>` and `<p>` are fine, and why formatting is preserved exactly.
+
+For each element:
+
+- **A pattern name** (`if`, `foreach`…): the pattern's `Compile()` returns an instruction. If it has content, it's pushed on the stack and everything up to its end tag is compiled into it.
+- **A component name**: the component's template is compiled (once per `Compiler`), its attributes become inputs, and a `ComponentInstruction` holding the attributes, children and slots is emitted.
+- **Anything else**: written as text, with any inputs in it turned into instructions.
+
+Adjacent fixed text is merged, so a page that's pure HTML becomes one instruction. Errors carry the node's position.
+
+## 3. The assembly
+
+An `Assembly` holds the instructions, a **component registry** (the components it uses, by index, each either embedded or a name to load from `com/`), and optionally a native closure. It's immutable: nothing about a request is ever stored on it, so one assembly can be cached and run by any number of contexts.
+
+## 4. Exporting and loading
+
+- `NativeExporter` turns the instructions into PHP source: one closure per assembly, with loops as `foreach`, conditions as `if`, values looked up in a plain array and escaped inline. Components' children and slots become closures that capture the caller's variables.
+- `PhpExporter` writes the objects with `var_export` (they restore through `__set_state`, from the `RestoresState` trait).
+- `SerializedExporter` gzips `serialize()`.
+
+`AssemblyLoader` maps a name to a file under the build folder at runtime (so builds can move), memoizes what it loaded, and optionally caches in APCu, keyed by the build folder's modification time.
+
+## 5. Running
+
+A `Context` holds everything about one render:
+
+- **scopes**: the globals at the bottom; each component pushes a scope of its attributes (resolved in the caller's scope) that's a **boundary**, so lookups inside a component stop there and fall back to the globals, never reaching the caller's loop variables;
+- **frames**: one per running component, recording its instruction, its children and slots, and the scope depth to restore when `<children />` renders them in the caller's scope;
+- **component instances**: one per class per context;
+- **loop cursors**: for `<is_first>`, `<is_last>`, `<is_at>`.
+
+`Execute()` runs the native closure if there is one, otherwise walks the instructions. `Render()` wraps it in an output buffer and discards the buffer on failure.
+
+## Why it's built this way
+
+| Decision | Reason |
+|---|---|
+| Parser outputs data only | reusable by tools; positions for errors; the source round-trips |
+| HTML isn't tracked | real-world HTML (optional end tags, odd formatting) passes through untouched |
+| Immutable assemblies, state in `Context` | safe to cache, share and run concurrently |
+| Lexical scope | components mean the same thing everywhere; variables resolved at compile time in native code |
+| Two-copy component classes | compile-time code never has to be deployed |
+| Auto-escaping, no PHP in templates | templates are safe to let people edit |
+| Generated code | the fastest thing PHP can run, cached by opcache |
+
+The phpxe repository's `docs/ANALYSIS.md` is the long version, with every design decision and the bugs it replaced.

@@ -1,0 +1,149 @@
+# Command reference
+
+Every phpxe-desktop command and option, and the options every built app understands.
+
+Every `phpxe-desktop` command, and the options every built app understands. `phpxe-desktop --help` prints the short version.
+
+## Making apps
+
+### new
+
+```bash
+phpxe-desktop new <folder> [--template hello|todo] [--name "My App"] [--id com.example.myapp] [--no-install]
+```
+
+A new app in `<folder>`: a new folder, or an empty one (a fresh git clone is fine; `.` is the one you're in). `--template` picks the starting point: `hello` (the default: a page, an about page, a button per desktop feature) or `todo` (the tutorial's to-do list). `--name` defaults to the folder's name in title case; `--id` to `com.example.<name>`. The name and id are written into the manifest, pages, README and `composer.json`. Then it runs `composer install` there, unless `--no-install` or Composer isn't installed.
+
+### run
+
+```bash
+phpxe-desktop run [folder] [--runtime <php>] [-- app arguments]
+```
+
+Runs the app in development mode: `dev.run` first, then the window. It watches `dev.watch` (every half second) and, after a change, runs `dev.run` and reloads the window. PHP's log goes to the terminal; F5 reloads; F12 opens the inspector. Uses this computer's PHP (the runtime config), or `--runtime` to try a bundling runtime. Never hands over to an installed copy that's running.
+
+### build
+
+```bash
+phpxe-desktop build [folder] [--mode bundled|system] [--runtime <php>] [-o <file>] [--skip-before]
+```
+
+The app as one executable file: `dist/<command>` unless `-o` says otherwise. `--mode` and `--runtime` override the manifest. `--skip-before` doesn't run `build.before`. [Building the single file](chapter desktop-building).
+
+### inspect
+
+```bash
+phpxe-desktop inspect <file>
+```
+
+What a built file holds: the app's name, version and id, its files and size, the PHP inside (version, kind, extensions), the payload's size and hash.
+
+### doctor
+
+```bash
+phpxe-desktop doctor [folder]
+```
+
+Checks this computer (WebKitGTK, a display, a notification service, the runtime config and its PHPs, runtimes to bundle) and, given an app's folder, that app (its manifest, entry, icon, whether a PHP here runs it, whether a build would find a PHP to bundle). Lines start with `ok` or `!!`.
+
+### version
+
+```bash
+phpxe-desktop version
+```
+
+## The tool itself
+
+### setup
+
+```bash
+phpxe-desktop setup [--system]
+phpxe-desktop setup --uninstall [--system]
+```
+
+Installs the file you ran as the `phpxe-desktop` command: `~/.local/bin/phpxe-desktop`, or `/usr/local/bin/phpxe-desktop` for everyone with `--system` (run with `sudo`). It replaces an older copy (and a link to a hand-installed `phpxe-desktop-linux-*` file, which it removes) and says whether your `PATH` finds it yet. Started with no command, a downloaded file that isn't installed asks whether to do this. `--uninstall` removes the command; packed runtimes stay in `~/.local/share/phpxe-desktop`.
+
+### update
+
+```bash
+phpxe-desktop update [--version v0.2.0] [--force]
+```
+
+Downloads the newest release for this processor (or the one `--version` names), checks its sha256, and replaces the installed command. Nothing happens when you already have that version, unless `--force`. Installed for everyone, it needs `sudo`. The download tries GitHub's public address, then `gh` (a private repository).
+
+`install.sh` in the repository does the first install the same way: `bash install.sh [--version v0.2.0] [--system]`.
+
+## PHP runtimes
+
+```bash
+phpxe-desktop runtime list
+phpxe-desktop runtime add <php> [--name n] [--system]
+phpxe-desktop runtime default <name>
+phpxe-desktop runtime remove <name>
+phpxe-desktop runtime detect
+phpxe-desktop runtime pack [php] [--name n]
+phpxe-desktop runtime import <file.tar.gz|folder> [--name n]
+phpxe-desktop runtime fetch [8.3]
+```
+
+| Command | |
+|---|---|
+| `list` | The PHPs for system-mode apps (from the runtime config) and the runtimes stored for bundling, with versions and extensions. |
+| `add` | Adds a PHP to the runtime config: yours, or everyone's with `--system` (run with sudo). The name defaults to `php<major>.<minor>`. |
+| `default` | The runtime apps get when several fit. |
+| `remove` | Removes a runtime from the config, or a stored bundling runtime. |
+| `detect` | Finds PHPs (`php`, `php8.3` …) in `/usr/bin`, `/usr/local/bin` and `/usr/local/php/bin`, and adds the ones not in the config yet. |
+| `pack` | Makes a bundling runtime from an installed PHP (default: `php` on the PATH). |
+| `import` | Stores a runtime from a `.tar.gz` or folder (a static PHP you built). |
+| `fetch` | Downloads the static PHP built by phpxe-desktop's Static PHP workflow for this processor (default 8.3), checking its SHA-256. |
+
+[PHP runtimes](chapter desktop-runtimes) explains them.
+
+## Environment variables
+
+| Variable | |
+|---|---|
+| `PHPXE_RUNTIMES` | A runtime config file to use instead of the user's and the system's. |
+| `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR` | Where data, caches and sockets go (the usual Linux rules). |
+
+## Options of a built app
+
+```bash
+./my-app [--install [--system]] [--uninstall [--purge]] [--where] [--version] [--help] [files…]
+```
+
+| Option | |
+|---|---|
+| (none) | Runs the app. Other arguments go to the app (`Desktop::Args()`, `openUrl`). |
+| `--install` | Adds it to your applications; `--system` for everyone (sudo). Updates an installed copy. |
+| `--uninstall` | Removes what `--install` added; `--purge` also its data and cache. |
+| `--where` | Prints its data, cache and app folders, and where it's installed. |
+| `--version` | Its name and version. |
+| `--help` | Its description and these options. |
+
+## Launcher commands
+
+What `phpxe.call(cmd, args)` and `Desktop::Call($cmd, $args)` accept. Window commands take an optional `label`.
+
+| Command | Args | Returns |
+|---|---|---|
+| `app.info` | | `{id, name, version, dev, data, cache, app, home, downloads, origin, launcher}` |
+| `app.quit` | | |
+| `window.open` | `url`, `label`, `title`, `width`, `height`, `resizable` | the label |
+| `window.close` | | |
+| `window.list` | | `[{label, title, url}]` |
+| `window.setTitle` | `title` | |
+| `window.setSize` | `width`, `height` | |
+| `window.minimize` | | |
+| `window.maximize`, `window.fullscreen`, `window.alwaysOnTop` | `on` (default true) | |
+| `window.focus` | | |
+| `window.reload` | | |
+| `window.devtools` | | (only under `run`) |
+| `events.emit` | `name`, `data` | |
+| `dialog.open` | `title`, `path`, `filters`, `multiple`, `directory` | `[paths]` |
+| `dialog.save` | `title`, `path`, `filters`, `name` | a path or `null` |
+| `dialog.message` | `message`, `title`, `kind`, `buttons` | `true` / `false` |
+| `notify` | `title`, `body` | |
+| `clipboard.read` | | text |
+| `clipboard.write` | `text` | |
+| `shell.open` | `target` | (pages: http, https, mailto only) |

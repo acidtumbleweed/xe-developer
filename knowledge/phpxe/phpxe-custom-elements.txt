@@ -1,0 +1,159 @@
+# Custom elements
+
+Patterns: elements of your own that compile into instructions, with or without content.
+
+`<if>`, `<foreach>`, `<children>` and `<slot>` aren't special syntax: they're **patterns**, small classes that turn an element into instructions at compile time. You can add your own. Use a pattern when you need an element that does something a component can't: decide at compile time, wrap content with logic, or print a value in a special way.
+
+## Components or patterns?
+
+| | Component | Pattern |
+|---|---|---|
+| Written as | a template (plus an optional class) | a PHP class |
+| Runs at | request time | compile time; what it produces runs at request time |
+| Good for | reusable markup | new language features: control flow, special output |
+
+Reach for a component first. Write a pattern when the element needs to look at its own attributes or content **while compiling**.
+
+## Two pieces
+
+A pattern has a compile-time half and a runtime half:
+
+- the **pattern** (`IPattern`) reads the element and returns an instruction. It's needed only while building.
+- the **instruction** (`IInstruction`) does the work on every request. It ends up in the build, so its class must be available on the server (in your autoloader, or bundled through `runtime` in `phpxe.json`).
+
+## Example: `<json value="{data}" />`
+
+Prints a value as JSON, escaped for HTML, which is handy for `data-` attributes and for debugging.
+
+```php
+<?php
+namespace App\Patterns;
+
+use Acidtumbleweed\Phpxe\Assembly\Context;
+use Acidtumbleweed\Phpxe\Assembly\Input\IInput;
+use Acidtumbleweed\Phpxe\Assembly\Instruction\IInstruction;
+use Acidtumbleweed\Phpxe\Assembly\RestoresState;
+
+/** Runtime: prints its value as JSON. */
+final class JsonInstruction implements IInstruction
+{
+    use RestoresState;
+
+    public function __construct(private IInput $value) {}
+
+    public function Process(Context $ctx): void
+    {
+        echo htmlspecialchars(json_encode($this->value->Resolve($ctx)?->GetValue()), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5);
+    }
+}
+```
+
+```php
+<?php
+namespace App\Patterns;
+
+use Acidtumbleweed\Phpxe\Assembly\Instruction\IInstruction;
+use Acidtumbleweed\Phpxe\Compiler\CompileContext;
+use Acidtumbleweed\Phpxe\Compiler\Pattern\IPattern;
+use Acidtumbleweed\Phpxe\Parser\Node\ElementClosure;
+use Acidtumbleweed\Phpxe\Parser\Node\ElementNode;
+
+/** Compile time: checks the element and makes the instruction. */
+final class JsonPattern implements IPattern
+{
+    public function Compile(ElementNode $element, CompileContext $ctx): ?IInstruction
+    {
+        if ($element->closure !== ElementClosure::SelfClosing)
+            throw $ctx->Error('<json> has no content; write it as <json value="{x}" />', $element);
+
+        return new JsonInstruction($ctx->VariableAttributeInput($element, 'value', '<json value="{data}" />'));
+    }
+}
+```
+
+Register it under an element name:
+
+```json
+{ "patterns": { "json": "App\\Patterns\\JsonPattern" } }
+```
+
+```html
+<div><json value="{d}" /></div>
+```
+
+With `d` = `['a' => 1, 'b' => '<x>']`:
+
+```html
+<div>{&quot;a&quot;:1,&quot;b&quot;:&quot;&lt;x&gt;&quot;}</div>
+```
+
+And mistakes are reported like the built-in ones:
+
+```
+<json> needs a variable in value="...", e.g. <json value="{data}" /> (page.html:1:1)
+<json> has no content; write it as <json value="{x}" /> (page.html:3:1)
+```
+
+Patterns only replace elements in content. Inside an attribute value, `<json …>` is just text.
+
+## Patterns with content
+
+If the element has content, return an `InstructionArray`: the compiler compiles everything up to the matching end tag into it, and your instruction decides when (and how often) to run it.
+
+```php
+use Acidtumbleweed\Phpxe\Assembly\Instruction\InstructionArray;
+
+/** <repeat times="3">…</repeat> */
+final class RepeatInstruction extends InstructionArray
+{
+    use RestoresState;
+
+    public function __construct(private int $times = 1) {}
+
+    public function Process(Context $ctx): void
+    {
+        for ($i = 0; $i < $this->times; $i++)
+            $ctx->ExecuteInstructions($this->children);
+    }
+}
+
+final class RepeatPattern implements IPattern
+{
+    public function Compile(ElementNode $element, CompileContext $ctx): ?IInstruction
+    {
+        $times = $element->Attribute('times')?->RawValue();
+        if ($times === null || !ctype_digit($times))
+            throw $ctx->Error('<repeat> needs times="a number"', $element);
+        return new RepeatInstruction((int)$times);
+    }
+}
+```
+
+```html
+<repeat times="2">[{n}]</repeat>          →  [5][5]
+```
+
+## CompileContext helpers
+
+The `CompileContext` passed to `Compile()` reads attributes the way the built-in patterns do:
+
+| Method | Returns |
+|---|---|
+| `Error($message, $element)` | a `CompileException` with the file, line and column added; `throw` it |
+| `AttributeInput($attribute, $element)` | the attribute as an `IInput`: bare = `true`, fixed text typed like component attributes, variables as they are |
+| `RequireAttributeInput($element, 'name')` | the same, or an error if it's missing |
+| `VariableAttributeInput($element, 'name', $example)` | an attribute that must hold a variable (like `cond`) |
+| `NameAttribute($element, 'name', $required)` | an attribute that must be a plain name (like `as`) |
+| `InlineCondition($attribute, $element)` | a condition written like `class:` conditions: `"{a} eq {b}"` |
+| `OpenInstruction()` | the innermost open pattern's instruction, for markers like `<else />` that change it and return `null` |
+| `CompileContext::Guess('3')` | how fixed text is typed: int, float, bool or string |
+
+An `IInput`'s `Resolve($ctx, $strict)` returns an `IVariable` (or `null`); with `$strict = false`, a missing variable gives `null` instead of an error, which is how conditions treat missing values.
+
+## In every format
+
+Instructions run as objects in the interpreted formats and inside the generated code in `native`. For `--format=php`, instructions need `__set_state()`: the `RestoresState` trait provides it, as above. For `pxe` they must be serializable, which plain objects are.
+
+A pattern's name can't also be a component's name. Registering a pattern under a built-in name (`if`, `elseif`, `else`, `foreach`, `is_first`, `is_last`, `is_at`, `children`, `slot`) replaces the built-in one, so choose new names.
+
+Next: [Custom inputs](chapter phpxe-custom-inputs).

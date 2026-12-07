@@ -1,0 +1,152 @@
+# Children and slots
+
+Wrapping content with children, named slots for layouts, and reaching further out with level.
+
+Most useful components wrap something: a card wraps its text, a layout wraps a whole page. The content between a component's tags is its **children**, and the template says where it goes with `<children />`. When a component takes several blocks of content, **slots** name them.
+
+## Children
+
+`components/card.html`:
+
+```html
+<section class="card">
+  <h2>{title}</h2>
+  <children />
+</section>
+```
+
+```html
+<card title="Latest news">
+  <p>phpxe has components!</p>
+</card>
+```
+
+```html
+<section class="card">
+  <h2>Latest news</h2>
+  <p>phpxe has components!</p>
+</section>
+```
+
+The children can be anything: text, elements, loops, other components. If the caller gives none, `<children />` renders nothing.
+
+`<children />` must be self-closing; giving it content is a compile error:
+
+```
+<children> can not have content; write it as <children />
+```
+
+## Children run in the caller's scope
+
+This is what makes children work: the content between the tags is written in the caller's template, so it sees the **caller's** variables, including its loop variables, not the component's attributes.
+
+```html
+<foreach collection="{posts}" as="post">
+  <card title="{post[title]}">
+    <p>{post[excerpt]}</p>        <!-- post is the caller's loop variable: fine -->
+  </card>
+</foreach>
+```
+
+The component template itself never sees `post`; it only sees what it was given (`title`). [Scope](chapter phpxe-scope) explains the rules.
+
+## Named slots
+
+A layout usually needs more than one block: extra tags for the `<head>`, the main content, maybe a sidebar. The component marks each place with `<children slot="name" />`:
+
+`components/site-layout.html`:
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>{title}</title>
+  <children slot="head" />
+</head>
+<body>
+  <main><children /></main>
+  <aside><children slot="sidebar" /></aside>
+</body>
+</html>
+```
+
+The caller fills them with `<slot name="…">`; whatever isn't in a slot is the ordinary children:
+
+```html
+<site-layout title="Home">
+  <slot name="head"><link rel="stylesheet" href="/home.css"></slot>
+  <slot name="sidebar"><recent-posts /></slot>
+  <h1>Welcome</h1>
+</site-layout>
+```
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>Home</title>
+  <link rel="stylesheet" href="/home.css">
+</head>
+<body>
+  <main><h1>Welcome</h1></main>
+  <aside><recent-posts output…></aside>
+</body>
+</html>
+```
+
+- A slot nobody filled renders nothing, so every slot is optional.
+- Slot content runs in the caller's scope, like children.
+- `<slot>` must be **directly** inside the component's tags, not nested in another element:
+
+```
+<slot> must be directly inside a component, e.g. <layout><slot name="head">...</slot></layout>
+```
+
+## Optional wrappers around a slot
+
+To leave out a slot's surrounding markup when it's empty, let the caller say so with an attribute:
+
+```html
+<if cond="{sidebar}"><aside><children slot="sidebar" /></aside></if>
+```
+
+```html
+<site-layout title="Post" sidebar>
+  <slot name="sidebar">…</slot>
+</site-layout>
+```
+
+## Reaching further out: `level`
+
+`<children />` renders the children of the component whose template it's in. Sometimes a component's template uses another component, and that inner component needs to show the **outer** one's children. `level="1"` reaches one component further out (`level="2"` two, and so on).
+
+`components/panel.html`, which uses a frame component:
+
+```html
+<panel-frame title="{title}">mid</panel-frame>
+```
+
+`components/panel-frame.html`:
+
+```html
+<div class="frame">
+  <header>{title}</header>
+  <children />                  <!-- "mid": panel-frame's own children -->
+  <children level="1" />        <!-- the children given to <panel> -->
+</div>
+```
+
+In most cases you don't need `level`: pass the content on by writing `<children />` between the inner component's tags, which already runs in the outer component's scope:
+
+```html
+<!-- components/panel.html -->
+<panel-frame title="{title}"><children /></panel-frame>
+```
+
+`level` takes a whole number. Reaching past the page is a runtime error:
+
+```
+<children /> was used outside of a component template.
+```
+
+Next: [Passing attributes through](chapter phpxe-passing-attributes-through).

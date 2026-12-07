@@ -1,0 +1,165 @@
+# The example blog
+
+A tour of the complete blog in the phpxe repository, and the patterns worth copying from it.
+
+The phpxe repository includes a complete blog in `examples/blog`: a layout with slots, a header with the active section highlighted, post cards, tags, pagination, an archive by year, search, author pages, comments and a 404 page. It's the best place to see every part of this guide working together.
+
+## Running it
+
+```bash
+cd examples/blog
+composer install
+composer build
+composer serve
+```
+
+Open http://localhost:8000. `composer build` compiles the 9 pages and the components they use. After editing anything in `pages/` or `components/`, build again.
+
+## How it's organised
+
+```
+pages/                 one template per kind of page
+  index.html             home: a hero slot, the paginated post list, the sidebar
+  post.html              a post: meta, body, author card, related posts, comments
+  tag.html, author.html, archive.html, search.html, about.html, 404.html
+components/
+  site-layout.html       the <html> shell; slots "head" and "hero"; optional sidebar
+  site-header.html       brand and nav, the active section highlighted
+  site-footer.html
+  blog-sidebar.html      search, about, recent posts and tags, from <sidebar-widget>s
+  sidebar-widget.html    a titled box around its children
+  post-list.html         <post-card>s, or <empty-state> when there are none
+  post-card.html         title, <post-meta>, excerpt, <tag-list>, <ui-button>
+  post-meta.html         author, date, reading time (with a PHP class)
+  tag-list.html, pagination.html, author-card.html, comment-list.html, search-form.html
+  ui-button.html         <a> or <button>; extra attributes through {...rest}
+  alert.html, empty-state.html
+src/
+  Blog.php               the data: posts, tags, archive, search, pagination
+  Components/PostMeta.php
+content/               demo posts and authors as PHP arrays
+public/
+  index.php              the front controller
+  assets/site.css
+  .htaccess              pretty URLs with mod_rewrite
+phpxe.json
+```
+
+## The front controller
+
+`public/index.php` is the only PHP a request runs. It does three things.
+
+**Routes** the URL to a page and that page's data, with one `match`:
+
+```php
+[$page, $variables, $section] = match (true)
+{
+    $route === '/' => ['index', $blog->Paginate($blog->All(), $pageNumber, "$base/"), 'home'],
+    $segments[0] === 'post' && isset($segments[1]) && ($post = $blog->Find($segments[1])) !== null => [
+        'post', ['post' => $post, 'related' => /* three posts sharing its first tag */], 'home',
+    ],
+    // tag, author, archive, search, about…
+    default => ['404', ['path' => $route], ''],
+};
+```
+
+**Sets globals** that every page and component may use:
+
+```php
+$ctx = $loader->Context($page);
+$ctx->Set('siteName', 'phpxe Blog')
+    ->Set('base', $base)              // the prefix for links: works in a sub-folder, with or without rewriting
+    ->Set('assets', $assets)
+    ->Set('section', $section)        // which nav item is active
+    ->Set('year', (int)date('Y'))
+    ->Set('query', trim($_GET['q'] ?? ''))
+    ->Set('menu', [/* label, path, section */])
+    ->Set('recent', array_slice($blog->All(), 0, 4))
+    ->Set('allTags', $blog->Tags());
+```
+
+**Renders**, catching template errors:
+
+```php
+try {
+    echo $ctx->Render();
+} catch (AssemblyException $e) {
+    http_response_code(500);
+    error_log('phpxe: ' . $e->getMessage());
+    echo '<h1>Something went wrong</h1>…';
+}
+```
+
+Everything else, all markup, is in templates.
+
+## Patterns worth copying
+
+**A layout with slots and an optional sidebar** (`site-layout.html`):
+
+```html
+<head>
+    <title>{title} · {siteName}</title>
+    <meta name="description" content="{description?}">
+    <link rel="stylesheet" href="{assets}/site.css">
+    <children slot="head" />
+</head>
+<body>
+    <site-header />
+    <children slot="hero" />
+    <div class="container page">
+        <main class="content"><children /></main>
+        <if cond="{sidebar?}"><aside class="sidebar"><blog-sidebar /></aside></if>
+    </div>
+    <site-footer />
+</body>
+```
+
+A page opts in with `<site-layout title="Home" sidebar>`.
+
+**Records as attributes** (`post-card.html`): the card takes the whole post and passes parts on.
+
+```html
+<article class="card post-card" class:featured="{post[featured]}">
+    <h2 class="post-card-title"><a href="{base}/post/{post[slug]}">{post[title]}</a></h2>
+    <post-meta post="{post}" />
+    <p class="post-card-excerpt">{post[excerpt]}</p>
+    <div class="post-card-footer">
+        <tag-list tags="{post[tags]}" />
+        <ui-button href="{base}/post/{post[slug]}" label="Read post →" variant="link" />
+    </div>
+</article>
+```
+
+**A component class for formatting** (`PostMeta.php`): dates and reading time are computed in PHP; the template stays plain.
+
+```php
+public function Process(Context $ctx, IComponentAttributes $attributes): bool
+{
+    $post = $attributes->GetAttribute($ctx, 'post')?->GetValue();
+    if (!is_array($post))
+        return false;
+
+    $ctx->Set('date', date('M j, Y', strtotime($post['date'])));
+    $ctx->Set('minutes', max(1, (int)ceil($post['words'] / self::WORDS_PER_MINUTE)));
+    return true;
+}
+```
+
+**Pagination data prepared in PHP** (`pagination.html`): `Blog::Paginate()` works out the URLs; the template only draws them.
+
+```html
+<if cond="{info[total]}" gt="1">
+    <nav class="pagination" aria-label="Pages">
+        <if cond="{info[prev]}"><a class="page-link" href="{info[prev]}" rel="prev">← Newer</a>
+        <else /><span class="page-link disabled">← Newer</span></if>
+        <foreach collection="{info[pages]}" as="p">
+            <a class="page-link" class:current="{p[current]}" href="{p[url]}">{p[number]}</a>
+        </foreach>
+        …
+    </nav>
+</if>
+```
+
+## On a server
+
+The example's README walks through running it on Apache at `/var/www/html/phpxe` step by step, with an nginx variant. With nginx, set `fastcgi_param PHPXE_REWRITE 1;` so the blog makes pretty URLs; Apache's `.htaccess` sets it for you. [Deploying a phpxe site](chapter phpxe-deploying-a-site) covers the general case.

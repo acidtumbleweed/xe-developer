@@ -1,0 +1,103 @@
+# Using plugins
+
+Installing plugins with Composer, why they're dev dependencies, choosing them, prefixes, assets and overriding a component.
+
+A **plugin** is a package of ready-made components (and sometimes patterns, services and CSS) that you install with Composer and use in your templates. The compiler finds installed plugins by itself.
+
+## Installing one
+
+```bash
+composer require --dev acidtumbleweed/phpxe-bulma
+```
+
+Until the packages are on Packagist, add the plugin's repository to your `composer.json` next to phpxe's:
+
+```json
+{
+    "repositories": [
+        { "type": "vcs", "url": "https://github.com/acidtumbleweed/phpxe" },
+        { "type": "vcs", "url": "https://github.com/acidtumbleweed/phpxe-bulma" }
+    ],
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
+```
+
+Then use its components, with the plugin's prefix:
+
+```html
+<bulma-button color="primary" type="submit">Save</bulma-button>
+```
+
+and build as usual. That's all.
+
+## Why a dev dependency
+
+A plugin is needed to **compile**: its templates become part of your pages. At runtime the site needs only what the plugin's components run, its PHP classes and services, and `phpxe build` copies those into your build:
+
+```
+build/
+├── runtime.php                                   loaded automatically by AssemblyLoader
+└── runtime/acidtumbleweed-phpxe-bulma/…          the plugin's runtime classes
+```
+
+So production needs only the runtime and the build folder, and `composer install --no-dev` on the server leaves the plugin out. Make it a normal dependency only if your server compiles templates itself.
+
+## How plugins are found
+
+With the default `"plugins": "auto"`, the compiler reads `vendor/composer/installed.json` and uses every package of type `phpxe-plugin`. Choose explicitly in `phpxe.json`:
+
+```json
+{ "plugins": false }
+```
+
+```json
+{ "plugins": ["acidtumbleweed/phpxe-bulma"] }
+```
+
+```json
+{ "plugins": { "acidtumbleweed/phpxe-bulma": { "prefix": "b-" } } }
+```
+
+The last one also changes the prefix, so the components become `<b-button>`, `<b-card>` and so on. Use it when two plugins would clash, or you prefer shorter names.
+
+If your `vendor` folder isn't next to `phpxe.json`, say where it is with `"vendorDirectory"`.
+
+## Plugins that aren't packages
+
+A folder with a `phpxe.json` in it is a plugin too: a theme inside your project, or a plugin you're developing. List it under `pluginDirectories`:
+
+```json
+{
+    "pluginDirectories": {
+        "themes/default": { "prefix": "theme-" },
+        "../my-plugin": {}
+    }
+}
+```
+
+The prefix and name come from the plugin's own `phpxe.json` unless you give them here.
+
+## Assets
+
+Plugins can ship CSS, images or scripts. Tell the build where your web root is:
+
+```json
+{ "publicDirectory": "public" }
+```
+
+and `phpxe build` copies each plugin's assets to `public/plugins/<package>/`, the Bulma CSS for example to `public/plugins/acidtumbleweed/phpxe-bulma/bulma.min.css`. Without `publicDirectory`, nothing is copied.
+
+## Overriding a plugin's component
+
+Plugins are loaded first and your own settings after, so a component of yours with the same full name replaces the plugin's. To change how `<bulma-card>` looks across your site, copy the plugin's `components/card.html` into your own component folder as `bulma-card.html` and edit it. List it with the plugin's class if it relies on one:
+
+```json
+{
+    "components": {
+        "bulma-card": { "class": "Acidtumbleweed\\PhpxeBulma\\Modifiers", "template": "components/bulma-card.html" }
+    }
+}
+```
+
+Next: [The Bulma components](chapter phpxe-bulma-components).

@@ -1,0 +1,219 @@
+# Recipes
+
+Short answers for common needs: rebuilding while you work, titles, menus, forms, trees, dates, Markdown, JavaScript data, emails and caching.
+
+Short answers to things most sites need. Each one is a pattern you can copy, using only what the earlier chapters cover.
+
+## Rebuild automatically while developing
+
+Build at the start of each request when a template changed. For development only:
+
+```php
+use Acidtumbleweed\Phpxe\Compiler\Compiler;
+use Acidtumbleweed\Phpxe\Compiler\CompilerConfiguration;
+
+function BuildIfChanged(string $root): void
+{
+    $newest = filemtime("$root/phpxe.json");
+    foreach (['pages', 'components'] as $dir)
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$root/$dir", FilesystemIterator::SKIP_DOTS)) as $file)
+            $newest = max($newest, $file->getMTime());
+
+    $stamp = "$root/build/.built";
+    if (is_file($stamp) && filemtime($stamp) >= $newest)
+        return;
+
+    (new Compiler(CompilerConfiguration::FromFile("$root/phpxe.json")))->Build("$root/pages", "$root/build");
+    touch($stamp);
+}
+
+if (getenv('APP_ENV') === 'dev')
+    BuildIfChanged(dirname(__DIR__));
+```
+
+Production never runs it, so it needs no compiler. If opcache is on in development, keep `opcache.validate_timestamps=1`, or the rebuilt pages aren't picked up.
+
+## The page title and meta tags
+
+Pass the title to the layout as an attribute, and extra head tags through a slot:
+
+```html
+<site-layout title="{post[title]}" description="{post[excerpt]}">
+  <slot name="head">
+    <meta property="og:title" content="{post[title]}">
+    <link rel="canonical" href="{base}/post/{post[slug]}">
+  </slot>
+  …
+</site-layout>
+```
+
+```html
+<!-- components/site-layout.html -->
+<title>{title} · {siteName}</title>
+<meta name="description" content="{description?}">
+<children slot="head" />
+```
+
+## The active menu item
+
+Set the current path (or section) as a global and compare in the menu:
+
+```html
+<nav>
+  <foreach collection="{menu}" as="item">
+    <a href="{item[url]}" class:active="{item[url]} eq {path}">{item[label]}</a>
+  </foreach>
+</nav>
+```
+
+An attribute written in the template is always written, even when its value is empty, so `aria-current="{x?}"` would give every link `aria-current=""`. For `aria-current="page"` on the active item only, build each item's extra attributes in PHP and spread them (next recipe):
+
+```php
+$item['attrs'] = ['aria-current' => $item['url'] === $path ? 'page' : null];
+```
+
+```html
+<a href="{item[url]}" {...item[attrs]}>{item[label]}</a>
+```
+
+## Attributes that are sometimes there
+
+A spread leaves out `false` and `null`, which makes optional attributes easy:
+
+```php
+$context->Set('link', ['href' => $url, 'target' => $external ? '_blank' : null, 'rel' => $external ? 'noopener' : null]);
+```
+
+```html
+<a {...link}>{label}</a>
+```
+
+For booleans like `disabled`, `checked` or `selected`, pass `true`/`false` in a spread, since a plain `disabled="{x}"` always writes the attribute.
+
+## Forms: CSRF, old input, errors
+
+```php
+$context->Set('csrf', $_SESSION['csrf'])
+        ->Set('old', $_POST)                        // the values just submitted
+        ->Set('errors', $errors);                   // field => message
+```
+
+```html
+<form method="post" action="/signup">
+  <input type="hidden" name="csrf" value="{csrf}">
+  <label>Email <input name="email" type="email" value="{old[email]?}"></label>
+  <if cond="{errors[email]}"><p class="error">{errors[email]}</p></if>
+  <button type="submit">Sign up</button>
+</form>
+```
+
+`{old[email]?}` is empty on the first visit; the condition is false when there's no error for that field.
+
+## Trees: nested comments, nested menus
+
+A component can't use itself, so flatten the tree in PHP and give each row its depth:
+
+```php
+function Flatten(array $comments, int $depth = 0): array
+{
+    $rows = [];
+    foreach ($comments as $comment)
+    {
+        $rows[] = ['depth' => $depth] + $comment;
+        $rows = [...$rows, ...Flatten($comment['replies'] ?? [], $depth + 1)];
+    }
+    return $rows;
+}
+
+$context->Set('comments', Flatten($tree));
+```
+
+```html
+<ol class="comments">
+  <foreach collection="{comments}" as="c">
+    <li class="depth-{c[depth]}"><b>{c[author]}</b> {c[text]}</li>
+  </foreach>
+</ol>
+```
+
+Indent with CSS (`.depth-1 { margin-left: 2rem }`). For a fixed number of levels, like a menu with one level of children, nest two loops instead.
+
+## Dates, numbers and money
+
+Format them in PHP, where you have the locale and the rules:
+
+```php
+$context->Set('post', $post + [
+    'date_text' => (new IntlDateFormatter('en_GB', IntlDateFormatter::LONG, IntlDateFormatter::NONE))->format($post['date']),
+    'price_text' => number_format($post['price'] / 100, 2),
+]);
+```
+
+When the same formatting is needed in many places, put it in a component class (like the example blog's `<post-meta>`).
+
+## Markdown or editor HTML
+
+Convert and clean the HTML in PHP, then hand it over as trusted:
+
+```php
+use Acidtumbleweed\Phpxe\Assembly\Variable\Variables\HtmlVariable;
+
+$context->Set('body', new HtmlVariable($purifier->purify($markdown->toHtml($post['body']))));
+```
+
+```html
+<article class="prose">{body}</article>
+```
+
+## Data for JavaScript
+
+Values can't be printed inside `<script>`. Put JSON in a `data-` attribute, which is escaped, and read it from the script:
+
+```php
+$context->Set('chart', json_encode($points));
+```
+
+```html
+<canvas id="chart" data-points="{chart}"></canvas>
+<script>
+  const points = JSON.parse(document.getElementById('chart').dataset.points);
+</script>
+```
+
+## Emails
+
+Emails are pages too. Keep them in a folder of their own, and render to a string:
+
+```php
+$html = $loader->Context('email/welcome')
+    ->Set('name', $user->name)
+    ->Set('link', $verifyUrl)
+    ->Render();
+```
+
+Email clients need inline styles and tables: write those in the template, or run the HTML through an inliner afterwards.
+
+## Caching whole pages
+
+`Render()` returns a string, so caching a page that's the same for everyone is a few lines:
+
+```php
+$key = "page:$path";
+$html = $cache->get($key);
+if ($html === null) {
+    $html = $loader->Context($page)->Set(/* … */)->Render();
+    $cache->set($key, $html, 300);
+}
+echo $html;
+```
+
+Don't cache pages that show something per visitor (a name, a CSRF token).
+
+## A page per item from a folder
+
+The pages folder holds one template per **kind** of page (`post.html`), not one per post. The front controller picks the template and passes the item:
+
+```php
+$post = $blog->Find($slug) ?? null;
+$context = $post ? $loader->Context('post')->Set('post', $post) : $loader->Context('404');
+```

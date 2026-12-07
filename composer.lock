@@ -12,12 +12,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/acidtumbleweed/phpxe.git",
-                "reference": "f0c8c6fb303c5e1621cba0bc55cdfc8239b8d72e"
+                "reference": "01562a0b01be49fe14dae668b4f9e3df3a3ff445"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/acidtumbleweed/phpxe/zipball/f0c8c6fb303c5e1621cba0bc55cdfc8239b8d72e",
-                "reference": "f0c8c6fb303c5e1621cba0bc55cdfc8239b8d72e",
+                "url": "https://api.github.com/repos/acidtumbleweed/phpxe/zipball/01562a0b01be49fe14dae668b4f9e3df3a3ff445",
+                "reference": "01562a0b01be49fe14dae668b4f9e3df3a3ff445",
                 "shasum": ""
             },
             "require": {
@@ -65,23 +65,23 @@
             ],
             "description": "phpxe (PHP Executable): HTML components compiled ahead of time. Contains the assembly (runtime), parser and compiler libraries. Plugins live in their own packages, like acidtumbleweed/phpxe-bulma.",
             "support": {
-                "source": "https://github.com/acidtumbleweed/phpxe/tree/main",
+                "source": "https://github.com/acidtumbleweed/phpxe/tree/v0.1.1",
                 "issues": "https://github.com/acidtumbleweed/phpxe/issues"
             },
-            "time": "2026-12-04T09:21:27+00:00"
+            "time": "2026-12-07T07:24:41+00:00"
         },
         {
             "name": "acidtumbleweed/phpxe-desktop",
             "version": "dev-main",
             "source": {
                 "type": "git",
-                "url": "git@github.com:acidtumbleweed/phpxe-desktop.git",
-                "reference": "a12f470de853afd9f02f3fb93f759ffcd2740929"
+                "url": "https://github.com/acidtumbleweed/phpxe-desktop.git",
+                "reference": "87eabedd9ad18f509ee5ea3b8f9433dc7bc2b05e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/acidtumbleweed/phpxe-desktop/zipball/a12f470de853afd9f02f3fb93f759ffcd2740929",
-                "reference": "a12f470de853afd9f02f3fb93f759ffcd2740929",
+                "url": "https://api.github.com/repos/acidtumbleweed/phpxe-desktop/zipball/87eabedd9ad18f509ee5ea3b8f9433dc7bc2b05e",
+                "reference": "87eabedd9ad18f509ee5ea3b8f9433dc7bc2b05e",
                 "shasum": ""
             },
             "require": {
@@ -108,10 +108,10 @@
             ],
             "description": "PHP side of phpxe-desktop: talk to the app's windows and the OS (dialogs, notifications, clipboard, windows) from a phpxe app running as a desktop app.",
             "support": {
-                "source": "https://github.com/acidtumbleweed/phpxe-desktop/tree/main",
+                "source": "https://github.com/acidtumbleweed/phpxe-desktop/tree/v0.5.4",
                 "issues": "https://github.com/acidtumbleweed/phpxe-desktop/issues"
             },
-            "time": "2026-12-05T03:10:51+00:00"
+            "time": "2026-12-07T09:04:57+00:00"
         }
     ],
     "packages-dev": [],

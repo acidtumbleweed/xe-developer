@@ -1,0 +1,134 @@
+# Deploying a phpxe site
+
+What goes to the server, three ways to get it there, opcache, Apache and nginx, and a checklist.
+
+A phpxe site is deployed like any PHP site, with one difference: you build the templates first, and the server needs only the result. This chapter covers what to upload, three ways to get it there, and web server settings for Apache and nginx.
+
+## What goes to the server
+
+| Path | Deploy? |
+|---|---|
+| `public/` (front controller, CSS, images, published plugin assets) | yes |
+| `build/` (compiled pages and components, `runtime.php`) | yes |
+| `src/` and anything else your PHP uses (component classes, data) | yes |
+| `vendor/` from `composer install --no-dev --optimize-autoloader` | yes |
+| `composer.json`, `composer.lock` | yes, to install on the server |
+| `pages/`, `components/`, `phpxe.json` | no: compile time only |
+| the compiler, parser and plugins | no: dev dependencies |
+
+The web server's document root is `public/`. Nothing else should be reachable from the web.
+
+## Way 1: build on your machine, upload
+
+```bash
+composer build                                      # build/ is fresh
+composer install --no-dev --optimize-autoloader     # production vendor/
+rsync -av --delete --exclude pages --exclude components --exclude phpxe.json --exclude .git \
+    ./ user@server:/var/www/mysite/
+composer install                                    # back to your dev dependencies
+```
+
+Simple, and the server needs no Composer. Over FTP, upload the same folders.
+
+## Way 2: build in CI
+
+Your CI runs `composer install`, `composer test` and `composer build`, then `composer install --no-dev` and ships the folder (as an archive, a container image or by rsync). The build never happens on a machine that's also serving requests, and a template error fails the pipeline instead of a deploy.
+
+## Way 3: build on the server
+
+If the server has the full repository and Composer:
+
+```bash
+cd /var/www/mysite
+git pull
+composer install                                    # with dev: the compiler is needed to build
+composer build
+composer install --no-dev --optimize-autoloader     # then remove it again
+```
+
+Builds write each file to a temporary name and rename it into place, so requests during the build never read half a file. To keep the old build in place until the new one has compiled completely, build into a new folder and swap them only when it succeeds:
+
+```bash
+vendor/bin/phpxe build pages build-new && rm -rf build-old && mv build build-old && mv build-new build
+```
+
+## After deploying: opcache
+
+If opcache is set to `validate_timestamps=0` (the fastest setting), PHP doesn't notice changed files. Reload PHP-FPM after every deploy:
+
+```bash
+sudo systemctl reload php8.3-fpm
+```
+
+With the default `validate_timestamps=1`, PHP notices within `opcache.revalidate_freq` seconds (2 by default).
+
+## Apache
+
+A virtual host pointing at `public/`, with every request that isn't a file sent to `index.php`:
+
+```apache
+<VirtualHost *:80>
+    ServerName example.com
+    DocumentRoot /var/www/mysite/public
+
+    <Directory /var/www/mysite/public>
+        AllowOverride All
+        Require all granted
+    </Directory>
+</VirtualHost>
+```
+
+`public/.htaccess`:
+
+```apache
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]
+```
+
+Enable rewriting with `sudo a2enmod rewrite`, then `sudo systemctl restart apache2`.
+
+## nginx with PHP-FPM
+
+```nginx
+server {
+    listen 80;
+    server_name example.com;
+    root /var/www/mysite/public;
+    index index.php;
+
+    location / {
+        try_files $uri /index.php$is_args$args;
+    }
+
+    location ~ \.php$ {
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+    }
+}
+```
+
+Adjust the socket to your PHP version, then `sudo nginx -t && sudo systemctl reload nginx`.
+
+## In a sub-folder
+
+A site served from `/blog/` rather than the root has to build its links with that prefix. Work it out once in the front controller and pass it to the templates as a global, as the example blog does:
+
+```php
+$base = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
+$context->Set('base', $base);
+```
+
+```html
+<a href="{base}/post/{post[slug]}">…</a>
+```
+
+## A checklist
+
+- `composer build` ran after the last template change
+- `vendor/` installed with `--no-dev`
+- the document root is `public/`, and `build/`, `src/`, `vendor/` aren't reachable from the web
+- opcache on; PHP-FPM reloaded if timestamps aren't checked
+- errors logged, not shown (`display_errors=Off`), with an error page ([Runtime errors](chapter phpxe-runtime-errors))
+- PHP 8.2 or newer on the server (`php -v`)

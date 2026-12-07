@@ -48,6 +48,17 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
 - **Release** = xe-deploy (acidtumbleweed/xe-deploy), a separate app: `Deploy::Find()` (its installed.json, else
   `xe-deploy` on PATH) + `Open()` = `xe-deploy <folder>` started on its own; POST /api/deploy. xe-deploy reads our
   `projects` table read-only: keep its columns (path, added_at, opened_at).
+- **Assistant** = `Assistant` (src/Assistant.php) + public/js/assistant.js (a drawer on every page via layout.html, Ctrl+K,
+  history in sessionStorage). `Command()` = typed commands without AI; else `Ask()` through xe-agent (`lib/XeAgent.php`,
+  a copy of xe-agent's client.php: keep it identical; `AiError`), `MAX_STEPS` rounds: `READS` run here (`Read`),
+  `COMMANDS` the page runs at once, `CHANGES` are proposals the page applies through the SAME endpoints as its buttons.
+  Every action goes through `Clean()` (paths via `Projects::Resolve`, apps via `Project()`); the schema has no optional
+  fields. A new ability = a type in READS/COMMANDS/CHANGES + `Clean` + `Read` or a `carryOut` case + the `Rules()` text.
+  **Knowledge**: `System()` = `Rules()` + knowledge/foundation.txt (hand-written: how phpxe/phpxe-desktop apps are made
+  and judged) + both READMEs: byte-stable (no dates, paths, apps: per-request facts go in the user message), sent with
+  `cache` so xe-agent caches it. Guides' chapters = knowledge/<lib>/<slug>.txt + index.json, made by `bin/knowledge.php`
+  (rerun when phpxe/phpxe-desktop docs change; read through index.json, never glob: the built app is a phar). The
+  page tells editor.js (`xe:files-changed`, `xe:open-file`) and project.js (`xe:run`) what it did.
 - phpxe templates: a boolean attribute prints "1"/"" (never `checked="{b}"`); a literal `{` is `&#123;`; regexes that
   contain `~` use `#` as the delimiter.
 - Tests: `composer test` (tests/run.php, must stay green). Browser checks: `PHP_CLI_SERVER_WORKERS=4 php -S

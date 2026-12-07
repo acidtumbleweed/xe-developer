@@ -1,0 +1,143 @@
+# The Bulma components
+
+The phpxe-bulma plugin: 32 Bulma components, their modifiers and attributes, with examples.
+
+The **phpxe-bulma** plugin turns [Bulma](https://bulma.io), the CSS framework, into 32 phpxe components. It's useful on its own for admin screens and simple sites, and it's the reference example of how a plugin is built.
+
+## Setup
+
+Install it ([Using plugins](chapter phpxe-using-plugins)), set `"publicDirectory": "public"` in `phpxe.json` so the build publishes Bulma's CSS, and add the stylesheet to your layout:
+
+```html
+<head>
+  <bulma-stylesheet href="/plugins/acidtumbleweed/phpxe-bulma/bulma.min.css" />
+</head>
+```
+
+Without `href`, `<bulma-stylesheet />` links Bulma 1.0.4 from the jsDelivr CDN.
+
+## Modifiers
+
+Every component takes Bulma's modifiers as attributes and turns them into `is-*` classes:
+
+| Attribute | Becomes | Example |
+|---|---|---|
+| `color="…"` | `is-<color>` | `color="primary"` → `is-primary` |
+| `size="…"` | `is-<size>` | `size="large"`, on a column `size="half"`, on a title `size="3"` |
+| `ratio="…"`, `width="…"` | `is-<value>` | `ratio="16by9"` on an image |
+| a flag | `is-<flag>` | `rounded` → `is-rounded` |
+
+The flags: `outlined`, `rounded`, `light`, `dark`, `inverted`, `fullwidth`, `loading`, `static`, `selected`, `active`, `focused`, `hovered`, `fluid`, `centered`, `vcentered`, `multiline`, `gapless`, `mobile`, `narrow`, `striped`, `hoverable`, `bordered`, `boxed`, `toggle`, `toggle-rounded`, `right`, `max-desktop`, `max-widescreen`, `fullheight`, `halfheight`, `spaced`, `transparent`, `fixed-top`, `small`, `medium`, `large`.
+
+Every other attribute (`type`, `id`, `name`, `data-*`, `aria-*`…) is passed through to the element, escaped. Modifiers are never repeated as attributes.
+
+```html
+<bulma-button color="primary" size="large" rounded type="submit">Save</bulma-button>
+<bulma-button href="/new" color="link" outlined>New</bulma-button>
+```
+
+```html
+<button class="button is-primary is-large is-rounded" type="submit">Save</button>
+<a class="button is-link is-outlined" href="/new">New</a>
+```
+
+Your own classes join Bulma's: `<bulma-box class="mt-4">` gives `<div class="box mt-4">`.
+
+## Layout
+
+| Component | Renders | Attributes |
+|---|---|---|
+| `bulma-section` | `<section class="section">` | |
+| `bulma-container` | `<div class="container">` | `fluid` |
+| `bulma-columns` | `<div class="columns">` | `multiline`, `centered`, `gapless`… |
+| `bulma-column` | `<div class="column">` | `size="half"`, `size="4"`… |
+| `bulma-level` | a level of statistics | `items`: a list of `heading` / `title` |
+| `bulma-hero` | a hero banner | `title`, `subtitle`, `color`, `size` |
+| `bulma-footer` | `<footer class="footer">`, content centered | |
+| `bulma-box` | `<div class="box">` | |
+| `bulma-content` | `<div class="content">` for formatted text | |
+
+```html
+<bulma-hero color="primary" title="Hello" subtitle="Bulma, as components" />
+<bulma-section>
+  <bulma-columns>
+    <bulma-column size="half">Left</bulma-column>
+    <bulma-column>Right</bulma-column>
+  </bulma-columns>
+</bulma-section>
+```
+
+## Text and elements
+
+| Component | Renders | Attributes |
+|---|---|---|
+| `bulma-title` | `<h1 class="title">` | `size="1"`…`"6"` (the tag stays `h1`) |
+| `bulma-subtitle` | `<h2 class="subtitle">` | `size` |
+| `bulma-button` | `<button>`, or `<a>` when given `href` | modifiers |
+| `bulma-buttons` | a group of buttons | |
+| `bulma-tag` / `bulma-tags` | a tag / a group of tags | `color`, `rounded`… |
+| `bulma-image` | `<figure class="image"><img>` | `src`, `alt`, `ratio` |
+| `bulma-notification` | a notification | `color`, `dismissible` (adds a close button) |
+| `bulma-message` | a message box | `title`, `color` |
+| `bulma-progress` | `<progress>` | `value`, `max` (default 100, shown as a percentage) |
+
+## Components with data
+
+These take lists from your PHP:
+
+| Component | Attributes |
+|---|---|
+| `bulma-card` | `title`, `image`, `aspect` (a class for the image, like `is-4by3`), `actions` (a list of `url` / `text`) |
+| `bulma-navbar` | `brand`, `href` (for the brand), `items` (`url` / `text`), `current` (the active `url`); children go on the right |
+| `bulma-menu` | `sections` (each `label` + `items` of `url` / `text`), `current` |
+| `bulma-tabs` | `items` (`url` / `text`), `current`, `boxed`, `toggle`… |
+| `bulma-breadcrumb` | `items` (`url` / `text`); the last is the current page |
+| `bulma-table` | `head` (a list of headings), `rows` (a list of lists), `empty` (text when there are no rows), `striped`, `hoverable`… |
+| `bulma-pagination` | `current`, `total`, `url` (with `%d` for the page number), `around` (links each side of the current one, default 1) |
+
+```php
+$context->Set('menu', [['url' => '/', 'text' => 'Home'], ['url' => '/blog', 'text' => 'Blog']])
+        ->Set('path', '/blog');
+```
+
+```html
+<bulma-navbar brand="Acme" href="/" items="{menu}" current="{path}">
+  <bulma-button href="/signin" size="small">Sign in</bulma-button>
+</bulma-navbar>
+```
+
+Pagination draws nothing for fewer than two pages, and leaves out the middle of long ranges:
+
+```html
+<bulma-pagination current="{page}" total="{pages}" url="/posts?page=%d" />
+```
+
+With `page` = 5 and `pages` = 12, it links pages 1 … 4 5 6 … 12, with Previous and Next. Which pages to show comes from the plugin's `bulma.pages` service.
+
+## Forms
+
+| Component | Renders | Attributes |
+|---|---|---|
+| `bulma-field` | a field with a control | `label`, `help`; the input goes inside |
+| `bulma-input` | `<input class="input">` | any input attribute |
+| `bulma-textarea` | `<textarea>`; children are the text | |
+| `bulma-select` | a select | `options` (`value` / `text`), `selected` (the chosen value), `name`… |
+| `bulma-checkbox` | a checkbox with its label | children are the label text |
+
+```html
+<form method="post">
+  <bulma-field label="Email" help="We never share it.">
+    <bulma-input type="email" name="email" placeholder="you@example.com" />
+  </bulma-field>
+  <bulma-field label="Plan">
+    <bulma-select name="plan" options="{plans}" selected="{plan}" />
+  </bulma-field>
+  <bulma-button color="primary" type="submit">Join</bulma-button>
+</form>
+```
+
+On `<bulma-select>`, `selected` names the chosen option's value (the option whose `value` matches gets `selected`); unlike the other flags it never becomes `is-selected` on the wrapper.
+
+## Reading the source
+
+Each component is one short template in the plugin's `components/` folder, so the quickest way to see exactly what a component takes is to open it. [Writing a plugin](chapter phpxe-writing-a-plugin) walks through how the plugin is put together.

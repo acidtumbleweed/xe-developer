@@ -1,0 +1,104 @@
+# xepress as a desktop app
+
+A whole CMS in a window: the example manifest, where its storage goes, building and running it, and what's different from a server.
+
+xepress is a whole CMS: admin, themes, plugins, media, users. Because it's a phpxe app with a front controller, it runs as a desktop app too, with a short manifest and no changes to its code. This chapter shows how, and what's different.
+
+## Why you'd want it
+
+- **Write offline**, on your own computer, with the full admin.
+- **A private notebook or wiki**: one person, no server, no hosting.
+- **Prepare a site**, then export its content (Admin → Tools → Import & export) and import it on the live server.
+- **Try themes and plugins** without touching a live site.
+
+## The manifest
+
+phpxe-desktop's repository has it in `examples/xepress/phpxe-desktop.json`:
+
+```json
+{
+    "id": "dev.xepress.desktop",
+    "name": "xepress",
+    "version": "0.3.0",
+    "description": "The xepress CMS as a desktop app: write and manage a site on your own computer.",
+    "docroot": "public",
+    "entry": "public/index.php",
+    "php": {
+        "version": ">=8.2",
+        "extensions": ["pdo_sqlite", "mbstring", "json", "zip", "gd"],
+        "ini": { "memory_limit": "512M", "upload_max_filesize": "64M", "post_max_size": "64M" },
+        "workers": 4
+    },
+    "window": { "width": 1280, "height": 860, "minWidth": 720, "minHeight": 500 },
+    "env": {
+        "XEPRESS_STORAGE": "{data}/storage",
+        "XEPRESS_UPLOADS": "{data}/uploads",
+        "XEPRESS_BUILD": "{data}/build",
+        "XEPRESS_SOURCE": "{hash}",
+        "XEPRESS_REWRITE": "1",
+        "XEPRESS_UPDATES": "0"
+    },
+    "mounts": { "/uploads": "{data}/uploads" },
+    "folders": ["{data}/storage", "{data}/build"],
+    "build": {
+        "mode": "bundled",
+        "exclude": ["tests/", "docs/", "marketplace/", "storage/", "public/uploads/", "build/", "sub/", "deploy.json", "*.md", "phpunit.xml*", ".github/"]
+    },
+    "dev": { "watch": ["src", "views", "themes", "plugins", "public/assets"], "run": [] },
+    "install": { "categories": ["Office", "Development"] }
+}
+```
+
+What each part does for xepress:
+
+| Setting | Why |
+|---|---|
+| `XEPRESS_STORAGE` → `{data}/storage` | The database, config, sessions, logs: in the app's data folder, so they last across versions. |
+| `XEPRESS_UPLOADS` → `{data}/uploads` + the `/uploads` **mount** | The media library's files live in the data folder, and the mount serves them at `/uploads/…` exactly as on a server. |
+| `XEPRESS_BUILD` → `{data}/build` | Compiled themes and admin pages. xepress compiles them on first run, because the app's own folder is shared and replaced by each version. |
+| `XEPRESS_SOURCE` → `{hash}` | Tells xepress which package it's running. When a new version of the app arrives, the hash changes and xepress rebuilds its compiled pages once. |
+| `XEPRESS_REWRITE=1` | Clean addresses (`/article/hello`, not `/index.php/…`): phpxe-desktop's router sends every address to the front controller. |
+| `XEPRESS_UPDATES=0` | Turns off xepress's own updater. A desktop app is updated by a new file, not by rewriting itself. |
+| `gd`, `zip` | Thumbnails, and content import/export. |
+| `build.exclude` | Tests, docs, the marketplace, and anything a checkout may hold from running as a site. |
+| `dev.run: []` | xepress compiles its own pages; nothing to run first. |
+
+## Building it
+
+```bash
+cd phpxe-desktop/examples/xepress
+./prepare.sh               # clones xepress into app/, copies the manifest, composer install --no-dev
+phpxe-desktop run app      # try it
+phpxe-desktop build app    # app/dist/xepress
+```
+
+`prepare.sh` takes an xepress branch or tag (`./prepare.sh v0.3.1`) and only clones the first time. Run it again to refresh the manifest and Composer packages.
+
+> **Note:** xepress is a private repository. `prepare.sh` clones over HTTPS; if that asks for a password, clone it yourself first with `gh repo clone acidtumbleweed/xepress examples/xepress/app`, then run `./prepare.sh`.
+
+## First run
+
+The window opens on xepress's **installer**, as on a new server: the site's name, your account, a content pack to start with. Fill it in and you're in the admin. Everything you make is in `~/.local/share/dev.xepress.desktop/`.
+
+To start again from nothing:
+
+```bash
+./xepress --uninstall --purge     # or delete ~/.local/share/dev.xepress.desktop and ~/.cache/dev.xepress.desktop
+```
+
+## What's different from a server
+
+- **One person.** Only this computer's app window can reach it. Sign-ups, email and comments work, but nobody else can visit.
+- **Email**: set Settings → Email to `log`, or to a real SMTP server if you want messages to go out.
+- **Updates**: Admin → Tools → Updates is switched off. A new desktop build carries a new xepress.
+- **Sub-sites**: they need their own web addresses, so they're a server feature.
+- **Plugins and themes** install and work as usual (into the data folder's storage).
+
+## The same idea for your own PHP app
+
+Any PHP app with a front controller can be moved the same way:
+
+1. Make it read its writable paths from environment variables (most frameworks already can).
+2. Point those at `{data}` and `{cache}` in `env`.
+3. Mount any folder of public files kept outside `public/`.
+4. Turn off anything that writes into the app's own code (self-updaters, installers that edit config files in place).

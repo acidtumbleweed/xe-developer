@@ -1,0 +1,129 @@
+# Variables, indexing and optional values
+
+Printing values, looking inside arrays and objects, the ? for values that may be missing, globals, and braces that aren't variables.
+
+Values reach a template through **variables**: names your program sets on a context. A template can print them, look inside them, test them and loop over them. It can never change them.
+
+## Printing a value
+
+Write the name in braces, anywhere in text or in an attribute value:
+
+```html
+<h1>Hello, {name}!</h1>
+<a href="{url}" title="Open {name}'s page">{name}</a>
+```
+
+```php
+$context->Set('name', 'Ann')->Set('url', '/people/ann');
+```
+
+```html
+<h1>Hello, Ann!</h1>
+<a href="/people/ann" title="Open Ann's page">Ann</a>
+```
+
+A variable name starts with a letter or `_` and may go on with letters, digits, `_` and `-`: `{name}`, `{first-name}`, `{_debug}`, `{item2}`. A dot isn't part of a name, so `{a.b}` is left alone as text.
+
+## Looking inside: indexes
+
+Square brackets look inside a value, as deep as you like:
+
+```html
+<p>{user[name]} lives in {user[address][city]}.</p>
+<p>First tag: {tags[0]}</p>
+```
+
+An index works on:
+
+| Value | `{x[key]}` reads |
+|---|---|
+| a PHP array | `$x['key']` (numeric indexes like `[0]` read `$x[0]`) |
+| an object implementing `ArrayAccess` | `$x['key']` |
+| any other object | the property `$x->key` (public, or reachable through `__get` with `__isset`) |
+
+So these all work alike in a template:
+
+```php
+->Set('user', ['name' => 'Ann'])
+->Set('user', new ArrayObject(['name' => 'Ann']))
+->Set('user', (object)['name' => 'Ann'])
+```
+
+Index names are fixed when you write them. `{posts[{i}]}` (an index taken from another variable) isn't supported yet; loop over the collection instead, or prepare the value in PHP.
+
+## Missing values are errors
+
+Printing a variable that was never set stops rendering with an `AssemblyException`:
+
+```
+Undefined variable {user} (page.html:3:5). Set it, or write {user?} where it may be missing.
+Undefined index {user[address][city]} (page.html:4:5). Set it, or write {user[address][city]?} where it may be missing.
+```
+
+That's deliberate: a typo in a variable name shows up the first time the page runs, instead of quietly printing nothing. [Runtime errors](chapter phpxe-runtime-errors) shows how to catch these.
+
+## Optional values: the `?`
+
+When a value may legitimately be missing, end the name with `?`:
+
+```html
+<p>{user[nickname]?}</p>
+<input name="q" value="{query?}">
+```
+
+(`{user?[nickname]}` means the same as `{user[nickname]?}`.) An optional variable that's missing (or whose index is missing) prints nothing. Use it for things that are often absent: an error message, a search query, an optional subtitle.
+
+Two related cases need no `?`:
+
+- In a **condition**, a missing variable simply counts as false: `<if cond="{user}">` is fine when there's no user.
+- A variable set to **null** exists: `{x}` prints nothing for null and doesn't throw.
+
+And when a variable is set on some pages and simply not on others, give it a **default** in phpxe.json instead of a `?` everywhere: see [phpxe.json reference](chapter phpxe-json-reference).
+
+## How values print
+
+| PHP value | Prints |
+|---|---|
+| `'text'` | `text` (escaped) |
+| `42`, `-3` | `42`, `-3` |
+| `2.5`, `2.0` | `2.5`, `2` (floats use PHP's shortest form) |
+| `true`, `false` | `true`, `false` |
+| `null` | nothing |
+| `['a', 'b']` | `a b` (the items joined by spaces) |
+| an object with `__toString()` | its string |
+| any other object | nothing |
+
+Booleans printing `true`/`false` is useful in attributes like `aria-expanded="{open}"`. Arrays printing space-separated suits class lists: `class="{classes}"`.
+
+## Globals
+
+Everything you `Set()` on a context is visible to the page **and to every component it uses**, at any depth. That makes globals the place for things the whole site needs: the site's name, the signed-in user, the current section, the year in the footer.
+
+```php
+$loader->Context('blog/post')
+    ->Set('siteName', 'Acme')      // used by the layout
+    ->Set('user', $user)           // used by the nav
+    ->Set('post', $post)           // used by the page
+    ->Execute();
+```
+
+Inside a component, an attribute with the same name as a global hides the global, for that component only. [Scope](chapter phpxe-scope) has the full rules.
+
+## Braces that aren't variables
+
+A brace pair only becomes a variable when what's inside looks like one. Everything else stays text, so this needs no escaping:
+
+```html
+<p>Use { and } freely, or {not a variable}, or { x }.</p>
+```
+
+Inside `<script>`, `<style>` and HTML comments, braces are never variables at all, so JavaScript and CSS work as written:
+
+```html
+<script>const config = {debug: false};</script>
+<style>p{color: red}</style>
+```
+
+When you need a literal `{name}` in text (in documentation, say), put a backslash in front: `\{name}` prints `{name}`. A backslash only does this before something that would otherwise be a variable. Writing the first brace as an HTML entity, `&#123;name}`, works too.
+
+Next: [Escaping and trusted HTML](chapter phpxe-escaping-and-trusted-html).

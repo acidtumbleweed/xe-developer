@@ -1,0 +1,110 @@
+# Building a site
+
+The phpxe build command: its options, what it writes, things to know, and building from PHP.
+
+`phpxe build` compiles a folder of pages into a folder of assemblies your site loads. This chapter covers the command, what it writes and how to fit it into your work.
+
+## The command
+
+```bash
+vendor/bin/phpxe build <pages-dir> <out-dir> [--config=phpxe.json] [--format=native|php|pxe] [--bootstrap=file.php]
+```
+
+| Option | Meaning |
+|---|---|
+| `<pages-dir>` | the folder of page templates (`pages`) |
+| `<out-dir>` | where to write the build (`build`) |
+| `--config=` | the configuration file. Without it, `./phpxe.json` is used if there is one, else none at all. |
+| `--format=` | what to write: `native` (default), `php` or `pxe`; see [Output formats](chapter phpxe-output-formats) |
+| `--bootstrap=` | a PHP file to include first, e.g. to set up an autoloader for component classes outside Composer |
+
+```bash
+vendor/bin/phpxe build pages build
+```
+
+```
+  404
+  blog/post
+  com/post-card
+  com/site-layout
+  index
+Built 5 assemblies in 6ms -> build
+```
+
+Run it from your project folder: relative paths, and `./phpxe.json`, are read from the current directory. Paths inside `phpxe.json` are relative to the file itself.
+
+When something is wrong, the build stops at the first error. The command prints `phpxe: ` and the message, and exits with status 1:
+
+```
+phpxe: <if> is never closed (pages/blog/post.html:12:5)
+```
+
+Pages compiled before the error may already have been written (each one complete), so fix the error and build again before you deploy. Wrong arguments print the usage line and exit with status 2.
+
+## What it does
+
+1. Reads the configuration and finds plugins (see [Using plugins](chapter phpxe-using-plugins)).
+2. Compiles every `.html` file under the pages folder. Each becomes an assembly named after its path without `.html`: `pages/blog/post.html` → `blog/post`.
+3. Compiles each component the first time a page uses it. Components no page uses aren't built.
+4. Writes each page to `<out-dir>/<name>.php` and each component that isn't embedded to `<out-dir>/com/<name>.php`.
+5. Bundles plugin and app runtime code into `<out-dir>/runtime/` and writes `<out-dir>/runtime.php`, if there's any.
+6. Copies plugin assets to `<publicDirectory>/plugins/<package>/`, if `publicDirectory` is set.
+
+Every file is written to a temporary name and renamed into place, so a site that's serving requests during a build never reads half a file.
+
+## Things to know
+
+- **Every `.html` file in the pages folder is a page.** Keep partials and components in the component folder, not among the pages.
+- **The build doesn't delete anything.** Rename or remove a page and its old compiled file stays in `build/`. To start clean, delete the build folder first:
+
+  ```bash
+  rm -rf build && vendor/bin/phpxe build pages build
+  ```
+
+- **A component's final newline is dropped**, so a component file that ends with a newline doesn't add one wherever it's used. Pages keep theirs.
+- **Component classes must be loadable** while building (Composer's autoloader is used automatically, or pass `--bootstrap`).
+
+## A Composer script
+
+```json
+{
+    "scripts": {
+        "build": "phpxe build pages build",
+        "serve": "php -S localhost:8000 -t public"
+    }
+}
+```
+
+```bash
+composer build
+```
+
+Composer puts `vendor/bin` on the path for scripts, so `phpxe` is enough there.
+
+## Rebuilding as you edit
+
+phpxe has no watch mode yet. Any file watcher can run the build; with `entr`, for example:
+
+```bash
+find pages components -name '*.html' | entr -c composer build
+```
+
+Or compile on request while developing: a small development front controller can compile the page it's about to render, using the same `Compiler` and configuration ([Compiling in memory](chapter phpxe-compiling-in-memory)), and production uses the build. [Recipes](chapter phpxe-recipes) has one.
+
+## Building from PHP
+
+The command is a thin wrapper around `Compiler::Build()`:
+
+```php
+use Acidtumbleweed\Phpxe\Compiler\Compiler;
+use Acidtumbleweed\Phpxe\Compiler\CompilerConfiguration;
+use Acidtumbleweed\Phpxe\Compiler\Export\NativeExporter;
+
+$compiler = new Compiler(CompilerConfiguration::FromFile(__DIR__ . '/phpxe.json'));
+$built = $compiler->Build(__DIR__ . '/pages', __DIR__ . '/build', new NativeExporter());
+// ['404', 'blog/post', 'com/post-card', 'com/site-layout', 'index']
+```
+
+Use a new `Compiler` for every build: it remembers the components it has compiled.
+
+Next: [The phpxe.json reference](chapter phpxe-json-reference).

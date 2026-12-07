@@ -1,0 +1,122 @@
+# Tutorial 2: a database in the data folder
+
+A small Tasks class over SQLite, kept where the app's data belongs, with values typed for the templates.
+
+The to-do app keeps its tasks in a SQLite database. In this chapter you write a small class that owns it, and decide where the file lives.
+
+## Where the file goes
+
+A desktop app has two places of its own on the user's computer:
+
+| | Where (Linux) | For |
+|---|---|---|
+| **Data folder** | `~/.local/share/<id>/` | What the user would miss: their documents, settings, databases. |
+| **Cache folder** | `~/.cache/<id>/` | What can be rebuilt: downloads, thumbnails, compiled things. |
+
+The database is the user's work, so it goes in the data folder. `Desktop::DataDir()` returns it (and creates it if it isn't there yet).
+
+When the same app runs in a browser for testing, there's no data folder. There, use a `storage/` folder next to the app. That's what the `/storage/` line in `.gitignore` was for.
+
+## The Tasks class
+
+Create `src/Tasks.php`. Composer already autoloads `src/` as the `App\` namespace (see `composer.json`), so this is `App\Tasks`:
+
+```php
+<?php
+
+namespace App;
+
+use PDO;
+
+/** The to-do list: one SQLite file. */
+final class Tasks
+{
+    private PDO $db;
+
+    public function __construct(string $file)
+    {
+        $this->db = new PDO('sqlite:' . $file);
+        $this->db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $this->db->exec('CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            done INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )');
+    }
+
+    /** Every task, the open ones first, oldest first. */
+    public function All(): array
+    {
+        $rows = $this->db->query('SELECT id, title, done FROM tasks ORDER BY done, id')->fetchAll(PDO::FETCH_ASSOC);
+        // Real types for the templates: phpxe treats the string '0' as true.
+        return array_map(fn(array $r) => ['id' => (int)$r['id'], 'title' => $r['title'], 'done' => (bool)$r['done']], $rows);
+    }
+
+    public function Add(string $title): void
+    {
+        $title = trim($title);
+        if ($title === '')
+            return;
+        $this->db->prepare('INSERT INTO tasks (title, created_at) VALUES (?, ?)')
+            ->execute([mb_substr($title, 0, 200), gmdate('Y-m-d H:i:s')]);
+    }
+
+    public function Toggle(int $id): void
+    {
+        $this->db->prepare('UPDATE tasks SET done = 1 - done WHERE id = ?')->execute([$id]);
+    }
+
+    public function Delete(int $id): void
+    {
+        $this->db->prepare('DELETE FROM tasks WHERE id = ?')->execute([$id]);
+    }
+
+    public function ClearDone(): int
+    {
+        return $this->db->exec('DELETE FROM tasks WHERE done = 1');
+    }
+
+    /** The list as Markdown: "- [ ] Buy milk". */
+    public function Markdown(): string
+    {
+        return implode('', array_map(fn(array $t) => '- [' . ($t['done'] ? 'x' : ' ') . '] ' . $t['title'] . "\n", $this->All()));
+    }
+}
+```
+
+What's worth noticing:
+
+- **`CREATE TABLE IF NOT EXISTS`** in the constructor: the first run makes the table, every later run finds it. For an app that grows, keep a version number in a `meta` table and run upgrades in order; for one table this is enough.
+- **Exceptions on** (`ERRMODE_EXCEPTION`): a broken query stops with a clear error instead of returning `false` and failing later.
+- **Prepared statements** everywhere a value comes from the user. A desktop app is still an app that takes input.
+- **`All()` returns real types.** This matters: in phpxe templates, the **string** `'0'` is *true* (only `false`, `''`, `0`, `0.0`, `null` and empty arrays are false). Turning `done` into a `bool` means `<if cond="{task[done]}">` works the way you'd expect.
+- **UTC times** (`gmdate`) in the database. Turn them into local time only when you show them.
+
+## Try it
+
+Before there are pages, try the class from the command line. From the app's folder:
+
+```bash
+php -r 'require "vendor/autoload.php"; $t = new App\Tasks("/tmp/try.sqlite"); $t->Add("Buy milk"); $t->Toggle(1); print_r($t->All()); echo $t->Markdown();'
+```
+
+```
+Array
+(
+    [0] => Array
+        (
+            [id] => 1
+            [title] => Buy milk
+            [done] => 1
+        )
+
+)
+- [x] Buy milk
+```
+
+(`print_r` shows `true` as `1`.) Delete `/tmp/try.sqlite` when you're done.
+
+> **Tip:** Classes that don't depend on the window are easy to test like this, or with PHPUnit. Put the logic in `src/`, and keep the front controller about requests and pages.
+
+Next: [Tutorial 3: pages, components and forms](chapter desktop-tutorial-pages).

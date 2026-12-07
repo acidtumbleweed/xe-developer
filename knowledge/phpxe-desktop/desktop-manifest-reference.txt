@@ -1,0 +1,120 @@
+# phpxe-desktop.json reference
+
+Every key of the manifest, with its default and an example.
+
+Every key of `phpxe-desktop.json`. Keys are camelCase, and an unknown key is an error (a typo never passes silently). Only `id` and `name` are required.
+
+## The app
+
+| Key | Default | |
+|---|---|---|
+| `id` | *required* | Reverse-DNS name: letters, digits, `-`, `_` and dots (`com.yourname.notes`). Names the data, cache and install folders, the menu entry and the single-instance lock. **Never change it.** |
+| `name` | *required* | What people see: the window title (until a page sets one), the menu, `--help`. |
+| `version` | `"0.1.0"` | Shown by `--version`, the menu and `app.info`. Available to `env` as `{version}`. |
+| `description` | `""` | One line, for the menu entry and `--help`. |
+| `docroot` | `"public"` | The folder served as files. PHP files in it are never served as text. |
+| `entry` | `"public/index.php"` | The front controller: every request that isn't a file in `docroot`. A path inside the app. |
+| `start` | `"/"` | The first page. A path starting with `/`. |
+| `singleInstance` | `true` | A second start goes to the running app (see [Files your app opens](chapter desktop-file-types)). |
+
+## php
+
+| Key | Default | |
+|---|---|---|
+| `php.version` | `">=8.2"` | A range: `>=8.2`, `^8.3` (8.3 up to 9), `>=8.2 <8.5`, `8.3` (8.3 or newer), `^7.4 \|\| ^8.2`. |
+| `php.extensions` | `[]` | Extensions the app needs (`pdo_sqlite`, `mbstring`…). Checked against the PHP before starting and before bundling. |
+| `php.ini` | `{}` | php.ini settings, each passed as `-d key=value`: `{"memory_limit": "512M"}`. |
+| `php.workers` | `4` | How many requests PHP answers at once (1–64). |
+| `php.port` | from the id | A fixed port on 127.0.0.1. By default one derived from the id, the same each run while it's free. |
+
+## window
+
+The first window (`main`). Other windows take `width`, `height`, `title` and `resizable` from their own options, and the rest from here.
+
+| Key | Default | |
+|---|---|---|
+| `window.title` | the page's `<title>` | A fixed title. Without it, the title follows the page (and starts as `name`). |
+| `window.width`, `window.height` | `1200`, `800` | Size in logical pixels. |
+| `window.minWidth`, `window.minHeight` | none | The smallest it can be made (both, or neither). |
+| `window.resizable` | `true` | |
+| `window.maximized` | `false` | Start maximized. |
+| `window.fullscreen` | `false` | Start full screen. |
+| `window.decorations` | `true` | The system's title bar and borders. |
+| `window.icon` | none | A PNG in the app (256×256 or more) for the window and menu; an SVG works for the menu. |
+| `window.background` | white | `#rrggbb`, shown until the first page paints. |
+| `window.contextMenu` | `false` | The browser's right-click menu everywhere. Text fields keep theirs either way. |
+
+## Places and environment
+
+| Key | Default | |
+|---|---|---|
+| `env` | `{}` | Environment variables for PHP (and hooks). Values may use placeholders. |
+| `mounts` | `{}` | URL prefix → folder: `{"/uploads": "{data}/uploads"}`. Only files inside are served. |
+| `folders` | `[]` | Folders created before the app starts: `["{data}/uploads"]`. Mounts' folders are created too. |
+
+**Placeholders:** `{data}` (`~/.local/share/<id>`), `{cache}` (`~/.cache/<id>`), `{app}` (the app's own files), `{home}`, `{downloads}`, `{version}`, `{hash}` (the package's hash, 16 hex; empty under `run`).
+
+## build
+
+| Key | Default | |
+|---|---|---|
+| `build.mode` | `"bundled"` | `bundled` (PHP inside) or `system` (the computer's PHP). |
+| `build.runtime` | the newest that fits | The PHP to bundle: a stored runtime's name, a folder, a `.tar.gz` or a php binary. `~` works. |
+| `build.before` | `[]` | Shell commands run in the app's folder before packing, in order. One failing stops the build. |
+| `build.exclude` | `[]` | gitignore-style patterns left out of the package. `.git/`, `dist/`, `node_modules/` and the like always are. |
+
+## dev
+
+For `phpxe-desktop run`.
+
+| Key | Default | |
+|---|---|---|
+| `dev.watch` | the whole folder | Folders or files to watch for changes. |
+| `dev.run` | `[]` | Commands run at the start and after every change, before the window reloads. A failing one skips the reload (fix and save again). |
+| `dev.ignore` | `[]` | Patterns not to watch, on top of `.git/`, `vendor/`, `node_modules/`, `dist/`, `build/`, `storage/`, `*.sqlite`, `*.db`, `*.log`. |
+
+## install
+
+| Key | Default | |
+|---|---|---|
+| `install.prompt` | `false` | On the first run of a file that isn't installed, ask whether to install it (once). |
+| `install.command` | from `name` | The command in `~/.local/bin` and the built file's name: `My Notes` → `my-notes`. |
+| `install.categories` | `[]` | Menu categories (freedesktop.org): `Office`, `Utility`, `Development`, `Graphics`, `AudioVideo`, `Game`, `Network`, `Education`… |
+| `install.mimeTypes` | `[]` | Existing file types it opens: `["text/markdown", "image/png"]`. |
+| `install.types` | `[]` | Its own file types: `[{"mime": "application/x-notes", "glob": "*.notes", "comment": "Notes file"}]`. |
+| `install.openUrl` | none | The page a file opens at: `"/open?path={path}"` (`{path}` URL-encoded). |
+| `install.afterInstall` | none | A PHP script in the app, run after `--install`. |
+| `install.beforeUninstall` | none | A PHP script in the app, run before `--uninstall`. |
+
+## A complete example
+
+```json
+{
+    "id": "com.example.notes",
+    "name": "Notes",
+    "version": "1.0.0",
+    "description": "Notes on your computer.",
+    "docroot": "public",
+    "entry": "public/index.php",
+    "start": "/",
+    "php": { "version": ">=8.2", "extensions": ["pdo_sqlite", "mbstring"], "ini": { "memory_limit": "256M" } },
+    "window": { "width": 1100, "height": 760, "minWidth": 600, "minHeight": 400, "icon": "icon.png", "background": "#fafaf7" },
+    "env": { "NOTES_DB": "{data}/notes.sqlite" },
+    "mounts": { "/attachments": "{data}/attachments" },
+    "build": {
+        "mode": "bundled",
+        "before": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"],
+        "exclude": ["tests/", "pages/", "*.md", "composer.lock"]
+    },
+    "dev": {
+        "watch": ["pages", "components", "src", "public"],
+        "run": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"]
+    },
+    "install": {
+        "prompt": true,
+        "categories": ["Office"],
+        "types": [{ "mime": "application/x-notes", "glob": "*.notes", "comment": "Notes file" }],
+        "openUrl": "/open?path={path}"
+    }
+}
+```

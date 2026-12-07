@@ -1,0 +1,57 @@
+# New versions
+
+Version numbers, what happens on the user's computer when a new file arrives, keeping data across versions, and the id that never changes.
+
+Apps change. This chapter covers what a new version is, what happens on the user's computer when it arrives, and how to keep their data safe across versions.
+
+## What makes a new version
+
+- **`version`** in the manifest is what people see (`--version`, the menu, `app.info`). Raise it with every release: `0.1.0` → `0.2.0`. Semantic versioning works well: a new major number for changes users must know about.
+- **The hash** (SHA-256 of the packed app and PHP) is what phpxe-desktop goes by. Any change, even a rebuilt page, makes a new hash.
+
+## What happens when it arrives
+
+The user gets the new file (a download, an update in a package, a copy) and runs it:
+
+1. The launcher reads the hash and looks for `~/.cache/<id>/versions/<hash16>/`. It isn't there, so it **unpacks** the new version into it. This happens once; later starts skip it.
+2. Older version folders are **removed**, unless an older copy is still running (it keeps a note of running processes). Then they go the next time.
+3. The app starts as usual. The **data folder is untouched**: same id, same `~/.local/share/<id>/`.
+
+If they'd installed it, running `--install` from the new file replaces the installed copy. The menu entry stays the same.
+
+## Keeping data safe
+
+The data folder outlives every version, so the new code must read what the old code wrote.
+
+- **Upgrade the database in steps**, numbered, never changed once released (see [Keeping data](chapter desktop-keeping-data)). A user may jump from 0.1 straight to 0.5, so every step from their number up must run.
+- **Read old settings files leniently**: defaults for missing keys, ignore unknown ones.
+- **Back up before a big change**: copy the database to `tasks.sqlite.bak-0.4` before migrating it.
+- **Don't keep data in the app's own folder**: it's replaced with every version.
+
+Rebuildable things in the cache folder can be thrown away when the version changes. `{hash}` or `{version}` in `env` tells PHP which one it is:
+
+```json
+"env": { "APP_BUILD": "{hash}" }
+```
+
+```php
+$stamp = Desktop::CacheDir() . '/built-for';
+if (@file_get_contents($stamp) !== getenv('APP_BUILD')) {
+    // rebuild caches for this version …
+    file_put_contents($stamp, getenv('APP_BUILD'));
+}
+```
+
+(xepress does exactly this to recompile its themes when a new package arrives.)
+
+## The id never changes
+
+The **id** names the data folder, the cache, the install and the single-instance lock. Change it and the new version is a different app: it starts with no data, installs next to the old one, and both appear in the menu. If you must rename an app, change its `name` and keep the `id`.
+
+## Handing out updates
+
+phpxe-desktop has no updater of its own yet. Common ways:
+
+- **GitHub releases**: attach the file for each processor type; users download and run `--install`.
+- **Check from the app**: PHP can ask your server for the latest version (`file_get_contents` on a JSON URL), and show "a new version is available" with a link (`Desktop::OpenExternal`).
+- **A package**: a `.deb` or Flatpak that contains the file. The file still unpacks itself into the user's cache.

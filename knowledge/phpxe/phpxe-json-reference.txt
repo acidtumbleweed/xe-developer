@@ -1,0 +1,110 @@
+# The phpxe.json reference
+
+Every key the compiler reads, for sites and for plugins.
+
+`phpxe.json` tells the compiler where your components are, which plugins to use and what else it should know. It's read by `phpxe build` (from the current folder, or `--config=`) and by `CompilerConfiguration::FromFile()`. Paths inside it are relative to the file. An empty `{}` is a valid configuration.
+
+## A full example
+
+```json
+{
+    "componentDirectory": "components",
+    "embedComponents": false,
+    "components": {
+        "post-card": { "template": "ui/post-card.html", "embed": true },
+        "user-avatar": { "class": "App\\Components\\Avatar", "template": "ui/user-avatar.html" },
+        "x-footnote": "App\\Components\\FootnoteCompiler"
+    },
+    "patterns": { "markdown": "App\\Patterns\\MarkdownPattern" },
+    "inputs": { "<>": { "factory": "App\\Inputs\\TranslationFactory", "pattern": "/^[a-z.]+$/" } },
+    "services": { "posts": "App\\Services\\Posts" },
+    "runtime": { "App\\Runtime\\": "src/Runtime" },
+    "plugins": "auto",
+    "pluginDirectories": { "themes/default": { "prefix": "theme-" } },
+    "vendorDirectory": "vendor",
+    "publicDirectory": "public",
+    "defaults": { "comments": "", "sidebar": [] }
+}
+```
+
+## Defaults
+
+| Key | Value | Meaning |
+|---|---|---|
+| `defaults` | variable name → plain value | The value a variable has on pages that don't set it. |
+
+`"defaults": { "comments": "" }` means a page that never sets `comments` prints nothing for `{comments}`, instead of stopping with "Undefined variable". Use it for variables your application sets on some pages and not others, so templates don't need a `?` and routes don't need to pass empty values. Every name not listed stays strict, so typos are still caught. Values must be plain: strings, numbers, booleans, null, or arrays of those. They are compiled into the templates, so they cost nothing when a page runs. In PHP: `$configuration->SetDefaults([...])`.
+
+## Components
+
+| Key | Value | Meaning |
+|---|---|---|
+| `componentDirectory` | a folder | Every `.html` file in it (sub-folders too) is a component named after the file. |
+| `embedComponents` | `true` / `false` (default) | Whether components are copied into each page that uses them, or exported to `build/com/`. |
+| `components` | a map of name → entry | Components listed one by one. |
+
+A `components` entry is one of:
+
+| Entry | Meaning |
+|---|---|
+| `"App\\Cls"` | a class that carries its template (`ICompilerComponent` or `#[Template]`) |
+| `{ "template": "file.html" }` | a template file anywhere, under this name |
+| `{ "class": "App\\Cls", "template": "file.html" }` | a runtime class paired with a template |
+| … plus `"embed": true/false` | overrides `embedComponents` for this one |
+
+A listed component replaces a discovered one with the same name, so you can give a template from the component folder a class: list it with both.
+
+Names in `components` must not clash with patterns: `Component name 'if' is reserved by a pattern.`
+
+## Extending the language
+
+| Key | Value | See |
+|---|---|---|
+| `patterns` | element name → class implementing `IPattern` | [Custom elements](chapter phpxe-custom-elements) |
+| `inputs` | delimiter pair → `{ "factory": class, "pattern": regex }` | [Custom inputs](chapter phpxe-custom-inputs) |
+
+Classes are written with doubled backslashes, as JSON requires, and must be autoloadable while building.
+
+## Runtime code
+
+| Key | Value | Meaning |
+|---|---|---|
+| `services` | name → class | Services for component classes (`$ctx->Service('posts')`). Registered while building and written into `build/runtime.php`. |
+| `runtime` | namespace → folder | PHP classes the build copies into `build/runtime/` and autoloads from `build/runtime.php`, so the site needs them only in the build. Mostly for plugins. |
+
+## Plugins
+
+| Key | Value | Meaning |
+|---|---|---|
+| `plugins` | `"auto"` (default) | Use every installed Composer package of type `phpxe-plugin`. |
+| | `false` | Use none. |
+| | `["vendor/a", "vendor/b"]` | Use only these. |
+| | `{ "vendor/a": { "prefix": "ui-" } }` | Use only these, overriding their prefix. |
+| `vendorDirectory` | a folder (default `vendor`) | Where to find `composer/installed.json`. |
+| `pluginDirectories` | a list of folders, or folder → `{ "prefix", "name" }` | Plugins that aren't Composer packages (a theme in your project, a plugin you're developing). |
+| `publicDirectory` | a folder | Where `phpxe build` publishes plugin assets, as `<folder>/plugins/<package>/`. Without it, nothing is published. |
+
+Plugins are applied first, then your own settings, so a component of yours with the same name as a plugin's wins.
+
+## Keys for plugins
+
+A plugin's own `phpxe.json` uses the keys above (paths relative to the plugin) plus:
+
+| Key | Meaning |
+|---|---|
+| `name` | the plugin's name, when it isn't a Composer package (defaults to its folder's name) |
+| `prefix` | added to the names of its components and patterns: `"bulma-"` makes `components/button.html` into `<bulma-button>` |
+| `componentClass` | the runtime class for every component in its `componentDirectory` (a shared base class) |
+| `assets` | a folder published to `<publicDirectory>/plugins/<package>/` |
+
+[Writing a plugin](chapter phpxe-writing-a-plugin) puts them together.
+
+## Mistakes it reports
+
+```
+Invalid or unreadable compiler configuration 'phpxe.json'.
+Component directory '/site/components' does not exist.
+Component 'card' needs a "class" or a "template".
+Component 'card': class 'App\Card' does not exist.
+Plugin at '/site/themes/default' has no valid phpxe.json.
+```

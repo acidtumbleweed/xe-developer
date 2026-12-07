@@ -1,0 +1,117 @@
+# Keeping data
+
+The data and cache folders, SQLite, settings files, files the user gives you, env placeholders, mounts and folders.
+
+Where an app keeps things decides whether they survive a new version, a reinstall or a cleanup. phpxe-desktop gives every app two folders of its own, and the manifest has ways to point PHP and the window at them.
+
+## The places
+
+| Place | Linux | PHP | Placeholder | For |
+|---|---|---|---|---|
+| **Data** | `~/.local/share/<id>/` | `Desktop::DataDir()` | `{data}` | Everything the user would miss: documents, databases, settings, uploads. Kept across versions. `--uninstall` leaves it (unless `--purge`). |
+| **Cache** | `~/.cache/<id>/` | `Desktop::CacheDir()` | `{cache}` | Rebuildable things: downloads, thumbnails, compiled files. Also where the app unpacks itself, and its logs. |
+| **The app** | `~/.cache/<id>/versions/<hash>/app/` | `Desktop::AppDir()` | `{app}` | Your app's own files. **Read only, in practice**: shared by every run of this version, replaced by the next. |
+| Home | `~/` | | `{home}` | |
+| Downloads | `~/Downloads` (or the user's own) | | `{downloads}` | |
+
+`DataDir('exports')` and `CacheDir('thumbs')` return (and create) a folder inside.
+
+They follow the XDG rules, so if the user has set `XDG_DATA_HOME` or `XDG_CACHE_HOME`, those are used.
+
+> **Warning:** Never write into the app's own folder. While you develop with `run`, it's your project folder, so writing there seems to work. In a built app it's a cache copy that the next version replaces, taking whatever you wrote with it.
+
+## SQLite
+
+The natural database for a desktop app: one file, no server, built into PHP (`pdo_sqlite`).
+
+```php
+$db = new PDO('sqlite:' . Desktop::DataDir() . '/app.sqlite');
+$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$db->exec('PRAGMA journal_mode = WAL');      // readers don't wait for writers
+$db->exec('PRAGMA busy_timeout = 5000');     // several PHP workers may write at once
+```
+
+PHP's server runs several workers (`php.workers`), so two requests can touch the database at the same moment. WAL mode and a busy timeout make that a non-issue.
+
+**Upgrading the schema** across versions: keep a number, and run what's newer:
+
+```php
+$version = (int)$db->query('PRAGMA user_version')->fetchColumn();
+$steps = [
+    1 => 'CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT "")',
+    2 => 'ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0',
+];
+foreach ($steps as $n => $sql) {
+    if ($n > $version) {
+        $db->exec($sql);
+        $db->exec("PRAGMA user_version = $n");
+    }
+}
+```
+
+Never change a step once a version with it is out; add a new one.
+
+## Settings
+
+Small settings fit in a JSON file:
+
+```php
+$file = Desktop::DataDir() . '/settings.json';
+$settings = (is_file($file) ? json_decode(file_get_contents($file), true) : null) ?? ['theme' => 'system'];
+// …
+file_put_contents($file . '.tmp', json_encode($settings, JSON_PRETTY_PRINT));
+rename($file . '.tmp', $file);   // all or nothing: never a half-written file
+```
+
+For things only the window cares about (a collapsed sidebar, the last tab), `localStorage` in JavaScript is fine. It lasts because the app gets the same port every run (see `php.port` in the [manifest reference](chapter desktop-manifest-reference)). If that port is busy, a different one is used and `localStorage` starts empty for that run, so keep anything important in PHP.
+
+## Files the user gives you
+
+Users pick files with a dialog ([Dialogs](chapter desktop-dialogs)). You get a full path, and PHP can read it directly:
+
+```php
+$path = Desktop::OpenFile(['filters' => [['name' => 'Images', 'extensions' => ['png', 'jpg']]]]);
+if ($path !== null) {
+    $copy = Desktop::DataDir('images') . '/' . bin2hex(random_bytes(8)) . '.' . pathinfo($path, PATHINFO_EXTENSION);
+    copy($path, $copy);
+}
+```
+
+Copy files you need to keep. The user may move or delete the original.
+
+An HTML `<input type="file">` works too: the file arrives in `$_FILES`, as on any site.
+
+## Showing files from the data folder: mounts
+
+Pages can only load what the app's server serves. To show pictures kept in the data folder, **mount** it:
+
+```json
+"mounts": { "/images": "{data}/images" },
+"folders": ["{data}/images"]
+```
+
+Now `<img src="/images/3f2a….png">` works. The router serves only files inside the mounted folder: `/images/../settings.json` is refused. `folders` makes sure the folder exists before the app starts.
+
+## Environment
+
+`env` passes settings to PHP, with the same placeholders:
+
+```json
+"env": {
+    "APP_DB": "{data}/app.sqlite",
+    "APP_CACHE": "{cache}/work",
+    "APP_BUILD": "{hash}"
+}
+```
+
+```php
+$db = new PDO('sqlite:' . getenv('APP_DB'));
+```
+
+This is how existing PHP apps are moved onto the desktop without changes: they already read their paths from the environment. `{version}` is the manifest's version, and `{hash}` is the built package's hash (empty under `run`), handy for knowing when a new build arrived.
+
+phpxe-desktop also sets its own `PHPXE_*` variables (`PHPXE_DATA`, `PHPXE_CACHE`, `PHPXE_APP_ID`, …): the `Desktop` class reads them, so you rarely need to.
+
+## Backups and moving computers
+
+Everything the user has is in `~/.local/share/<id>/`. Copying that folder to the same place on another computer moves their data. Tell your users so, or add an Export / Import that does it.

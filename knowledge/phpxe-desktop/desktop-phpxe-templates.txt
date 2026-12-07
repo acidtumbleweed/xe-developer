@@ -1,0 +1,131 @@
+# phpxe templates for app developers
+
+Everything about phpxe you need for an app's screens: values, conditions, loops, components, slots, and building pages.
+
+An app's screens are **phpxe** templates: HTML with values, conditions, loops and tags of your own, compiled into PHP before the app runs. This chapter is the part of phpxe you need for apps. The full phpxe guide covers every detail.
+
+## Values
+
+```html
+<h1>{title}</h1>
+<p>{user[name]} has {user[tasks][0][title]} first.</p>
+<p>{subtitle?}</p>
+```
+
+| Write | Means |
+|---|---|
+| `{name}` | The value `name`, **escaped** for HTML. |
+| `{a[b][0]}` | An index: an array key, an `ArrayAccess` key or an object property. |
+| `{name?}` | Optional: nothing when it's missing (without `?`, a missing value is an error). |
+| `\{name}` | A literal `{name}`, not a value. |
+
+Values come from your front controller's `->Set('name', $value)`.
+
+**Everything is escaped.** `<`, `>`, `&` and quotes in a value come out as text, never as markup, in text and in attributes. To print HTML you made safe yourself (say, Markdown you rendered and cleaned), pass it as an `HtmlVariable` from PHP. Templates themselves can't contain `<?php`.
+
+## Conditions
+
+```html
+<if cond="{tasks}">
+    You have work to do.
+<elseif cond="{snoozed}" />
+    Everything's snoozed.
+<else />
+    All done!
+</if>
+
+<if not cond="{saved}">Unsaved changes</if>
+<if cond="{count}" gt="10">That's a lot.</if>
+<if cond="{status}" eq="done">✓</if>
+```
+
+`eq`, `gt`, `gte`, `lt`, `lte` compare with text or another `{value}`.
+
+**What counts as false:** `false`, `''`, `0`, `0.0`, `null`, `[]`, an empty `Countable`, and anything missing. **Everything else is true, including the string `'0'`.** Databases often return numbers as strings, so cast them (`(int)`, `(bool)`) before they reach a template.
+
+## Loops
+
+```html
+<foreach collection="{tasks}" as="task" key="i">
+    <li class:first="{i}" eq="0">{task[title]}</li>
+<else />
+    <li>Nothing here.</li>
+</foreach>
+```
+
+- `as` names each item; `key` names its key or index.
+- `<else />` inside a `<foreach>` shows when the list is empty.
+- Inside: `<is_first>…</is_first>`, `<is_last>`, `<is_at index="2">`, each with `not`.
+
+## Attributes
+
+```html
+<li class="task" class:done="{task[done]}" class:late="not {task[onTime]}">
+<button {...buttonAttrs}>Save</button>
+```
+
+- `class:name="{cond}"` adds a class when the condition holds.
+- `{...map}` spreads an array into attributes: `true` becomes a bare attribute (`disabled`), `false`/`null` are left out.
+
+## Components
+
+A component is an HTML file in your components folder (`phpxe.json`'s `componentDirectory`, `components/` in the template). The file name is the tag:
+
+```html
+<!-- components/task-item.html -->
+<li class="task">{task[title]} <children /></li>
+```
+
+```html
+<!-- in a page -->
+<task-item task="{task}">
+    <small>due {task[due]}</small>
+</task-item>
+```
+
+- **Attributes become variables**, keeping their type: `task="{task}"` passes the array itself, `count="{n}"` an integer.
+- **`<children />`** is where the caller's content goes.
+- **Named slots**: the component has `<children slot="actions" />`, and the caller writes `<slot name="actions">…</slot>`.
+- **Scope**: a component sees its own attributes, its own loop variables and the globals; the content you pass in sees *your* variables.
+
+A layout is just a component that holds a whole page:
+
+```html
+<!-- components/layout.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>{title}</title>
+    <link rel="stylesheet" href="/app.css">
+    <script src="/app.js" defer></script>
+</head>
+<body>
+    <nav><children slot="nav" /></nav>
+    <main><children /></main>
+</body>
+</html>
+```
+
+Components can also have a **PHP class** behind them, for work a template shouldn't do (formatting, looking things up). See phpxe's guide on component classes.
+
+## Building pages
+
+```bash
+vendor/bin/phpxe build pages build --config=phpxe.json --format=php
+```
+
+This compiles every `pages/**/*.html` into `build/`: `pages/index.html` becomes the assembly `index`, `pages/settings/account.html` becomes `settings/account`. In the front controller:
+
+```php
+$loader = new AssemblyLoader(__DIR__ . '/../build', new PhpImporter());
+$loader->Context('settings/account')->Set('user', $user)->Execute();   // or ->Render() for a string
+```
+
+In an app you rarely run that command yourself. `dev.run` runs it on every change while you develop, and `build.before` runs it before every build.
+
+**Mistakes are caught at build time** with the file, line and column: an unclosed `<if>`, a `<foreach>` without `as`, a component that doesn't exist. `phpxe-desktop run` prints them in the terminal and keeps the last good pages.
+
+## Components from a plugin: Bulma
+
+phpxe plugins are packages of components. `acidtumbleweed/phpxe-bulma` gives you Bulma's look as tags (`<bulma-button>`, `<bulma-box>`, `<bulma-field>` …): useful when you want a polished app without writing CSS. Add it with Composer, list it in `phpxe.json`'s `plugins`, and link Bulma's stylesheet from your layout. A `class` on a component joins its root element's class: `<bulma-box class="mt-4">` is `<div class="box mt-4">`.

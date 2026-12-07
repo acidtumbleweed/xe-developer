@@ -1,0 +1,208 @@
+# Writing a plugin
+
+A plugin from scratch: composer.json, phpxe.json, components, a shared class, a service, assets and tests.
+
+A plugin is a folder with a `phpxe.json` in it, usually published as a Composer package. This chapter builds a small one, `acme/phpxe-ui`, and then looks at how the Bulma plugin is organised.
+
+## The layout
+
+```
+phpxe-ui/
+├── composer.json
+├── phpxe.json
+├── components/
+│   ├── alert.html
+│   └── badge.html
+├── src/
+│   ├── Ui.php              shared component class
+│   └── Initials.php        a service
+├── assets/
+│   └── ui.css
+└── tests/
+    └── UiTest.php
+```
+
+## composer.json
+
+```json
+{
+    "name": "acme/phpxe-ui",
+    "type": "phpxe-plugin",
+    "require": {
+        "php": ">=8.2",
+        "acidtumbleweed/phpxe-assembly": "*"
+    },
+    "require-dev": { "acidtumbleweed/phpxe": "dev-main", "phpunit/phpunit": "^11.0" },
+    "autoload": { "psr-4": { "Acme\\PhpxeUi\\": "src/" } }
+}
+```
+
+- **`"type": "phpxe-plugin"`** is how the compiler finds it in a project's `vendor`.
+- Require only the **runtime** (`phpxe-assembly`): that's all your PHP classes use when a site runs. Use the full `acidtumbleweed/phpxe` for development and tests.
+- If `phpxe.json` isn't at the package root, point to it: `"extra": { "phpxe": "config/phpxe.json" }`.
+
+## phpxe.json
+
+```json
+{
+    "name": "ui",
+    "prefix": "ui-",
+    "componentDirectory": "components",
+    "componentClass": "Acme\\PhpxeUi\\Ui",
+    "runtime": { "Acme\\PhpxeUi\\": "src" },
+    "services": { "ui.initials": "Acme\\PhpxeUi\\Initials" },
+    "assets": "assets"
+}
+```
+
+| Key | Here |
+|---|---|
+| `prefix` | `components/alert.html` becomes `<ui-alert>`. Users can change it. |
+| `componentDirectory` | every template in `components/` is a component |
+| `componentClass` | the runtime class for every one of them, unless `components` lists another |
+| `runtime` | the namespace and folder the build copies into a site's `build/runtime/`, so sites don't need the plugin in production |
+| `services` | named services the build registers in `build/runtime.php` |
+| `assets` | copied to `<publicDirectory>/plugins/acme/phpxe-ui/` by `phpxe build` |
+
+Paths are relative to the plugin's `phpxe.json`. Everything a component class needs at runtime must be inside the `runtime` folder: the build copies that folder and nothing else.
+
+## Components
+
+`components/alert.html`:
+
+```html
+<div class="ui-alert {kind}" role="alert" {...rest}>
+  <if cond="{title?}"><strong>{title}</strong></if>
+  <children />
+</div>
+```
+
+`components/badge.html`, which uses a service through the shared class:
+
+```html
+<span class="ui-badge" title="{name}" {...rest}>{initials}</span>
+```
+
+## The shared class
+
+```php
+<?php
+namespace Acme\PhpxeUi;
+
+use Acidtumbleweed\Phpxe\Assembly\Component\Component;
+use Acidtumbleweed\Phpxe\Assembly\Component\IComponentAttributes;
+use Acidtumbleweed\Phpxe\Assembly\Component\IConsumesAttributes;
+use Acidtumbleweed\Phpxe\Assembly\Context;
+
+/** Every ui- component: a "kind" class, and initials for badges. */
+class Ui extends Component implements IConsumesAttributes
+{
+    public static function ConsumedAttributes(): array { return ['kind']; }
+
+    public function Process(Context $ctx, IComponentAttributes $attributes): bool
+    {
+        $kind = $attributes->GetAttribute($ctx, 'kind');
+        $ctx->Set('kind', 'is-' . ($kind === null ? 'info' : (string)$kind));
+
+        $name = $attributes->GetAttribute($ctx, 'name');
+        if ($name !== null)
+            $ctx->Set('initials', $ctx->Service('ui.initials')->Of((string)$name));
+        return true;
+    }
+}
+```
+
+```php
+<?php
+namespace Acme\PhpxeUi;
+
+final class Initials
+{
+    public function Of(string $name): string
+    {
+        $words = preg_split('/\s+/', trim($name), -1, PREG_SPLIT_NO_EMPTY);
+        return mb_strtoupper(implode('', array_map(fn($w) => mb_substr($w, 0, 1), array_slice($words, 0, 2))));
+    }
+}
+```
+
+In a site:
+
+```html
+<ui-alert kind="warning" title="Heads up">Your trial ends tomorrow.</ui-alert>
+<ui-badge name="Ada Lark" />
+```
+
+```html
+<div class="ui-alert is-warning" role="alert">
+  <strong>Heads up</strong>
+  Your trial ends tomorrow.
+</div>
+<span class="ui-badge" title="Ada Lark">AL</span>
+```
+
+## Testing a plugin
+
+Compile with the plugin added directly, and render through a loader that knows the compiled components:
+
+```php
+use Acidtumbleweed\Phpxe\Compiler\Compiler;
+use Acidtumbleweed\Phpxe\Compiler\CompilerConfiguration;
+use PHPUnit\Framework\TestCase;
+
+final class UiTest extends TestCase
+{
+    private static function Render(string $source, array $variables = []): string
+    {
+        $compiler = new Compiler((new CompilerConfiguration())->AddPlugin(__DIR__ . '/..', null, 'acme/phpxe-ui'));
+        $context = $compiler->Compile($source, 'test.html')->CreateContext($compiler->Loader());
+        foreach ($variables as $name => $value)
+            $context->Set($name, $value);
+        return $context->Render();
+    }
+
+    public function testBadgeShowsInitials(): void
+    {
+        $this->assertSame('<span class="ui-badge" title="Ada Lark">AL</span>', self::Render('<ui-badge name="Ada Lark" />'));
+    }
+}
+```
+
+Test every component, the escaping of values, and a full `Build()` into a temporary folder to check that `build/runtime.php` and the assets come out as expected.
+
+## Developing it inside a site
+
+Before publishing, point a site at your plugin folder:
+
+```json
+{ "pluginDirectories": { "../phpxe-ui": {} } }
+```
+
+or install it from the folder with a Composer `path` repository:
+
+```json
+{ "repositories": [{ "type": "path", "url": "../phpxe-ui" }] }
+```
+
+## Guidelines
+
+- **Prefix everything.** Component names, service names (`ui.initials`), CSS classes.
+- **Escape by default.** Never hand templates `HtmlVariable`s built from attributes.
+- **Consume what your class reads**, so `{...rest}` doesn't repeat it.
+- **Keep runtime code small and self-contained** in the `runtime` folder; it ends up in every site's build.
+- **Templates are your API.** Changing an attribute's name breaks sites; add new ones instead.
+
+## How phpxe-bulma does it
+
+| File | Role |
+|---|---|
+| `composer.json` | `"type": "phpxe-plugin"`, requires only `phpxe-assembly` |
+| `phpxe.json` | prefix `bulma-`, `componentDirectory`, `componentClass` `Modifiers`, `runtime` `src`, service `bulma.pages`, `assets` |
+| `components/*.html` | one short template per component |
+| `src/Modifiers.php` | the shared class: turns `color`, `size`, flags into `{is}` (`is-primary is-large`), and consumes them |
+| `src/Pagination.php` | the one component with its own class (listed under `components`), extends `Modifiers` |
+| `src/PageWindow.php` | the `bulma.pages` service: which page numbers to show |
+| `assets/` | Bulma's CSS, published on build |
+| `tests/BulmaTest.php` | compiles and renders every component with the real compiler |
+
+Next part: [Deploying a phpxe site](chapter phpxe-deploying-a-site).

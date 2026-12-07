@@ -1,0 +1,107 @@
+# The desktop from JavaScript
+
+window.phpxe, call by call: app, window, dialog, notify, clipboard, shell, emit and on. Promises, errors and what pages may not do.
+
+In the app's windows, pages get **`window.phpxe`**: the same powers PHP has, from JavaScript. Every call returns a **promise**: `await` it, or `.then()` it.
+
+`window.phpxe` is defined only on the app's own pages. It's never there for another site (if a window ever shows one), and never in a plain browser. Check before using it:
+
+```js
+if (window.phpxe) { /* in the app */ }
+```
+
+## app
+
+```js
+const info = await phpxe.app.info();
+// {id, name, version, dev, data, cache, app, home, downloads, origin, launcher}
+await phpxe.app.quit();
+```
+
+## window
+
+Every call acts on **this** window unless you pass `{label: '…'}`.
+
+```js
+const label = await phpxe.window.open('/about', { width: 520, height: 360, title: 'About', label: 'about' });
+await phpxe.window.close();                          // this window
+await phpxe.window.close({ label: 'about' });        // another one
+await phpxe.window.setTitle('Untitled — Notes');
+await phpxe.window.setSize(800, 600);
+await phpxe.window.minimize();
+await phpxe.window.maximize();                       // maximize(false) restores
+await phpxe.window.fullscreen();                     // fullscreen(false) leaves
+await phpxe.window.alwaysOnTop(true);
+await phpxe.window.focus({ label: 'main' });
+const windows = await phpxe.window.list();           // [{label, title, url}, …]
+await phpxe.window.devtools();                       // the inspector (only under phpxe-desktop run)
+```
+
+## dialog
+
+```js
+const paths = await phpxe.dialog.open({ multiple: true, filters: [{ name: 'Images', extensions: ['png', 'jpg'] }] });
+// [] when cancelled
+const folder = await phpxe.dialog.open({ directory: true });
+const where = await phpxe.dialog.save({ name: 'notes.txt' });     // a path, or null
+const ok = await phpxe.dialog.message('Delete it?', { buttons: 'yesno', kind: 'warning', title: 'Delete' });
+```
+
+The options are the same as PHP's ([Dialogs](chapter desktop-dialogs)). The page gets **paths**, not file contents. To read a file the user picked, send the path to your PHP:
+
+```js
+const [path] = await phpxe.dialog.open({ filters: [{ name: 'Text', extensions: ['txt', 'md'] }] });
+if (path) {
+  const res = await fetch('/import', { method: 'POST', body: new URLSearchParams({ path }) });
+}
+```
+
+> **Note:** PHP must check a path it's handed this way, like any input, because a page's script could send any path. When PHP itself needs a file, `Desktop::OpenFile()` from PHP is the simpler and stricter way.
+
+## notify, clipboard, shell
+
+```js
+await phpxe.notify('Done', 'Everything is saved.');
+await phpxe.clipboard.write('Copied text');
+const text = await phpxe.clipboard.read();
+await phpxe.shell.open('https://example.com');   // the user's browser
+await phpxe.shell.open('mailto:hello@example.com');
+```
+
+`shell.open` from a page opens **http, https and mailto only**. Files and folders are opened from PHP (`Desktop::OpenExternal`). A page can never start programs or open local files on its own.
+
+## Events
+
+```js
+const stop = phpxe.on('saved', (data) => console.log('saved', data));
+stop();                                              // stop listening
+
+await phpxe.emit('refresh', { id: 3 });              // to every window
+await phpxe.emit('refresh', { id: 3 }, { label: 'main' });   // to one
+```
+
+Events come from PHP (`Desktop::Emit`) or from other windows (`phpxe.emit`). Under the hood they're DOM events called `phpxe:<name>`, so `window.addEventListener('phpxe:saved', e => e.detail)` works too. [Windows and events](chapter desktop-windows-events) shows them in use.
+
+## Errors
+
+A call that fails **rejects** its promise with an `Error` whose message is the launcher's reason:
+
+```js
+try {
+  await phpxe.window.close({ label: 'nope' });
+} catch (e) {
+  console.error(e.message);    // there's no window "nope"
+}
+```
+
+## Without JavaScript frameworks
+
+`window.phpxe` is plain JavaScript with no build step and no dependencies. It works the same with vanilla JS, Alpine, htmx, Vue or React. If you use a bundler, nothing needs importing: it's a global.
+
+## Also on phpxe
+
+| | |
+|---|---|
+| `phpxe.label` | This window's label (`main` for the first). |
+| `phpxe.dev` | `true` under `phpxe-desktop run`. |
+| `phpxe.call(command, args)` | Any launcher command by name, as in the [command reference](chapter desktop-command-reference). |

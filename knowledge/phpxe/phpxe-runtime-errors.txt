@@ -1,0 +1,121 @@
+# Runtime errors
+
+Every error a page can raise while it runs, what it means, and how to handle errors in production.
+
+Most mistakes in a template are caught when you build. A few can only show up when a page runs, because they depend on the values you pass. This chapter lists them, and shows how to handle them in development and in production.
+
+## Three kinds of exception
+
+| Exception | Thrown | Means |
+|---|---|---|
+| `Acidtumbleweed\Phpxe\Parser\ParseException` | while compiling | the markup can't be read |
+| `Acidtumbleweed\Phpxe\Compiler\CompileException` | while compiling | the markup reads, but isn't valid phpxe |
+| `Acidtumbleweed\Phpxe\Assembly\Exception\AssemblyException` | while rendering | the values don't fit the template, or the build is incomplete |
+
+Exceptions from your own code (a component class, a service, an object's `__toString()`) pass through unchanged.
+
+## Runtime errors, one by one
+
+**A variable that was never set**:
+
+```
+Undefined variable {user} (index.html:4:12). Set it, or write {user?} where it may be missing.
+```
+
+The part in brackets says where the variable is written: the template, then the line and column. Inside a
+component it names the component's file, such as `components/post-card.html:2:5`.
+
+Set it, make it optional with `{user?}`, test it with `<if cond="{user}">`, or, when some pages simply never set it,
+give it a default once in phpxe.json (`"defaults": { "user": null }`, see [phpxe.json reference](chapter phpxe-json-reference)).
+
+**An index that doesn't exist**:
+
+```
+Undefined index {post[author][name]} (post.html:9:7). Set it, or write {post[author][name]?} where it may be missing.
+```
+
+The message shows the whole path you wrote. Use `{post[author][name]?}` if it may be missing.
+
+**Looping over something that isn't a list**:
+
+```
+<foreach> can only loop over an array or Traversable, got string.
+```
+
+**Spreading something that isn't a map**:
+
+```
+{...extra} must be an array or object to spread as attributes.
+```
+
+**A page or component missing from the build**:
+
+```
+Failed to load assembly 'blog/post' from '/srv/site/build/blog/post'.
+```
+
+The page name is wrong, or the build is out of date: build again.
+
+**A component without a loader** (compiling in memory):
+
+```
+Component 'card' is not embedded and no AssemblyLoader was provided to load it.
+```
+
+Pass `$compiler->Loader()` to `CreateContext()`, or embed components.
+
+**A service nobody registered**:
+
+```
+Unknown service 'bulma.pages'. Is the plugin that provides it installed and the site rebuilt?
+```
+
+**A component class that can't be found** on the server:
+
+```
+Component class 'App\Components\Avatar' does not exist or does not implement IComponent.
+```
+
+Check Composer's autoload on the server (`composer dump-autoload --optimize`).
+
+**An attribute name from a variable that isn't one** (`<div {name}="1">`, or a key of `{...map}`):
+
+```
+An attribute name can not contain spaces, quotes, <, >, / or =, got "a onclick".
+```
+
+phpxe stops rather than let data add attributes of its own.
+
+**`<children />`, `{...rest}` or `{...attributes}` outside a component**:
+
+```
+<children /> was used outside of a component template.
+{...rest} and {...attributes} can only be used inside a component template.
+```
+
+## Handling errors
+
+In development, let them show. In production, render with `Render()` (which outputs nothing when it fails), log the error, and send an error page:
+
+```php
+use Acidtumbleweed\Phpxe\Assembly\Exception\AssemblyException;
+
+try {
+    $html = $loader->Context($page)->Set('post', $post)->Render();
+} catch (AssemblyException $e) {
+    error_log("Template error on $page: " . $e->getMessage());
+    http_response_code(500);
+    $html = $loader->Context('500')->Set('siteName', 'Acme')->Render();
+}
+echo $html;
+```
+
+With `Execute()`, everything before the error has already been sent to the browser, so the visitor sees half a page. That's another reason to prefer `Render()`.
+
+Keep the error page itself simple: if it depends on the same data as the page that failed, it can fail the same way.
+
+## Finding errors before visitors do
+
+- **Build in CI.** `phpxe build` fails on every compile error, so a broken template never ships.
+- **Render every page in a test** with typical data, and with edge cases (an empty list, a missing optional field). [Testing templates](chapter phpxe-testing-templates) shows how.
+- **Prefer explicit values over `?`**: setting `'subtitle' => null` documents that it may be empty; sprinkling `?` everywhere hides typos.

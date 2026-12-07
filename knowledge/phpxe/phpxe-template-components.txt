@@ -1,0 +1,141 @@
+# Template components
+
+A component is an HTML file used as a tag: naming, attributes as typed variables, components inside components, embedded or exported.
+
+A component is a template you use as a tag. Write it once in your component folder, then use it on any page or in any other component. This chapter covers making one, giving it attributes, and how components are compiled and shipped.
+
+## Making a component
+
+Save an `.html` file in your component folder (the `componentDirectory` in `phpxe.json`). Its file name, without `.html`, is its tag.
+
+`components/greeting.html`:
+
+```html
+<p>Hello, {name}!</p>
+```
+
+`pages/index.html`:
+
+```html
+<greeting name="Ann" />
+<greeting name="{user[name]}" />
+```
+
+```html
+<p>Hello, Ann!</p>
+<p>Hello, Bo!</p>
+```
+
+A component used without content can close itself (`<greeting />`) or be written as a pair (`<greeting></greeting>`); both are the same.
+
+## Naming
+
+- Use a **dash** in every component name: `site-layout`, `post-card`, `ui-button`. HTML's own tags never have one, so they can't clash. A component named `button` would also capture the `<button>` written inside its own template, and the compiler reports that as a component using itself.
+- Sub-folders are for tidiness only. `components/cards/post-card.html` is still `<post-card>`, so names must be unique across all folders.
+- A component can't have the same name as a pattern (`if`, `foreach`, `children`, `slot` and so on, or a pattern you added): "Component name 'if' is reserved by a pattern."
+
+## Attributes are variables
+
+Every attribute on the tag becomes a variable inside the component, with the same name:
+
+```html
+<post-card title="Hello" url="/blog/hello" />
+```
+
+```html
+<!-- components/post-card.html -->
+<article class="post-card">
+  <h2><a href="{url}">{title}</a></h2>
+</article>
+```
+
+An attribute the component prints but the caller didn't give is an error (`Undefined variable {title} (components/post-card.html:2:7). …`), just like a missing global. Make an attribute optional with `?`:
+
+```html
+<section class="card {class?}">
+  <h2>{title}</h2>
+  <if cond="{subtitle}"><p class="sub">{subtitle}</p></if>
+</section>
+```
+
+## Attributes keep their type
+
+A variable passed as an attribute arrives as it is: `count="{n}"` gives the component the number, array or object that `n` holds. So a component can take whole records:
+
+```html
+<foreach collection="{posts}" as="post">
+  <post-card post="{post}" />
+</foreach>
+```
+
+```html
+<!-- components/post-card.html -->
+<article><h2><a href="/blog/{post[slug]}">{post[title]}</a></h2></article>
+```
+
+Fixed text in an attribute is turned into the type it looks like, at compile time:
+
+| Written | Becomes |
+|---|---|
+| `count="3"`, `offset="-2"` | integer |
+| `ratio="1.5"`, `"3.0"`, `".5"` | float |
+| `open="true"`, `"TRUE"`, `"False"` | boolean |
+| a bare attribute: `<x-menu open />` | `true` |
+| `"007"`, `"1e3"`, anything else | text |
+
+So `<stock count="0" />` makes `<if cond="{count}">` false, and `<if cond="{count}" gt="9">` compares numbers. A value that mixes text and variables (`title="Hi {name}"`) is always text.
+
+## Conditional classes on components
+
+`class` and `class:name` work on components as on elements; the component receives the merged list as its `class` attribute:
+
+```html
+<post-card post="{post}" class="wide" class:featured="{post[featured]}" />
+```
+
+```html
+<!-- components/post-card.html -->
+<article class="post-card {class?}">…</article>
+```
+
+## Components using components
+
+Components can use other components freely, to any depth:
+
+```html
+<!-- components/post-list.html -->
+<foreach collection="{posts}" as="post"><post-card post="{post}" /></foreach>
+```
+
+A component may not use itself, directly or through others. The compiler finds the loop and names it:
+
+```
+Component <post-card> uses itself (post-card -> post-meta -> post-card)
+```
+
+For trees (nested comments, menus), loop in the template over data you've prepared, or write a component class; see [Recipes](chapter phpxe-recipes).
+
+## Exported or embedded
+
+Each component is compiled once per build, however many pages use it. Then:
+
+- **Exported** (the default): it's written to `build/com/<name>.php`, and the loader includes it the first time a page uses it. Pages stay small, and a change to one component changes one file.
+- **Embedded**: it's copied into every page that uses it. Each page is a single file with no lookups.
+
+```json
+{ "componentDirectory": "components", "embedComponents": true }
+```
+
+You can also choose per component in `phpxe.json`:
+
+```json
+{
+    "components": {
+        "site-layout": { "template": "components/site-layout.html", "embed": true }
+    }
+}
+```
+
+The difference in speed is small once opcache is on. Exporting is the better default; embed when you want pages that can be loaded without a build folder around them.
+
+Next: [Children and slots](chapter phpxe-children-and-slots).

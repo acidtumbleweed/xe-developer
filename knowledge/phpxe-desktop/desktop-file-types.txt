@@ -1,0 +1,83 @@
+# Files your app opens
+
+Your own file types and the ones you can open, openUrl, a second start going to the running app, and the arguments you were started with.
+
+An installed app can be *the* app for a kind of file: double-click a `.todo` file and your app opens it. This chapter covers declaring file types, receiving the file, and what happens when the app is already running.
+
+## Declaring types
+
+In the manifest's `install` section:
+
+```json
+"install": {
+    "types": [
+        { "mime": "application/x-todo-list", "glob": "*.todo", "comment": "To-do list" }
+    ],
+    "mimeTypes": ["text/markdown"],
+    "openUrl": "/open?path={path}"
+}
+```
+
+- **`types`**: file types that are **your own**. `--install` registers each one with the system (a MIME type, the file names that are it, and a description), so the file manager knows what a `.todo` is.
+- **`mimeTypes`**: existing types your app can open too (`text/markdown`, `image/png`). Your app appears under "Open with" for them.
+- **`openUrl`**: the page that opens a file. `{path}` is replaced by the file's full path, URL-encoded.
+
+These take effect when the app is **installed** (`--install`), because that's when the menu entry and types are registered.
+
+## Receiving the file
+
+When the app is started with a file (double-click, "Open with", or `to-do ~/lists/home.todo`), the first window opens at `openUrl` instead of `start`:
+
+```
+/open?path=%2Fhome%2Fyou%2Flists%2Fhome.todo
+```
+
+Your front controller handles it like any page:
+
+```php
+if ($path === '/open') {
+    $file = (string)($_GET['path'] ?? '');
+    if (!is_file($file)) {
+        http_response_code(404);
+        exit('That file is gone.');
+    }
+    $_SESSION['current'] = $file;
+    header('Location: /', true, 303);
+    exit;
+}
+```
+
+Without `openUrl`, the app opens at `start` as usual, and the arguments are in `Desktop::Args()`:
+
+```php
+foreach (Desktop::Args() as $arg) {
+    if (is_file($arg)) { /* … */ }
+}
+```
+
+## Already running: one app, one window
+
+By default an app runs **once** (`"singleInstance": true`). Starting it again, by double-clicking another file or clicking it in the menu, doesn't start a second copy. It goes to the one that's running:
+
+- with a file, the running app **opens a new window** at `openUrl` for that file;
+- without one, the running app's window comes to the front.
+
+So an app that opens files should set `openUrl`. Without it, a second start only brings the running window forward: `Desktop::Args()` holds what the **first** start was given, and a file from a later start isn't passed on.
+
+The second start then exits at once. Users get the behaviour they expect from desktop apps, and two copies never fight over the same database.
+
+Set `"singleInstance": false` to allow several copies, each with its own PHP. (`phpxe-desktop run` never hands over, so you can keep developing while the installed version is open.)
+
+## An example: To-do lists as files
+
+1. Declare the type and the page:
+
+```json
+"install": { "types": [{ "mime": "application/x-todo-list", "glob": "*.todo", "comment": "To-do list" }], "openUrl": "/open?path={path}" }
+```
+
+2. Save lists as `.todo` files (JSON inside) with `Desktop::SaveFile(['name' => 'home.todo', 'filters' => [['name' => 'To-do lists', 'extensions' => ['todo']]]])`.
+3. In `/open`, read the JSON and show it.
+4. Build, then `./dist/to-do --install`.
+
+Now `.todo` files show "To-do list" in the file manager, and open in your app.

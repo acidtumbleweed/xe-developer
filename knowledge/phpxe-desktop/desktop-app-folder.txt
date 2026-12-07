@@ -1,0 +1,102 @@
+# What's in an app's folder
+
+The manifest, pages, components, the front controller, public files, your classes: what each part is for and what ends up in the built file.
+
+Here's what `phpxe-desktop new` puts in an app's folder, what each part is for, and what ends up in the built file.
+
+```
+notes/
+├── phpxe-desktop.json     the manifest: what the app is and needs
+├── composer.json          phpxe + phpxe-desktop's PHP library
+├── phpxe.json             phpxe's settings (where components are)
+├── icon.png               the app's icon (256×256 PNG, or SVG)
+├── components/
+│   └── layout.html        a component: used as <layout title="…">
+├── pages/
+│   ├── index.html         the start page
+│   └── about.html
+├── public/                served as files, and the front controller
+│   ├── index.php          every request that isn't a file comes here
+│   ├── app.js
+│   └── app.css
+├── src/                   your own classes (App\…), autoloaded
+├── build/                 compiled pages (made by phpxe; not in git)
+└── vendor/                Composer's packages (not in git)
+```
+
+## phpxe-desktop.json, the manifest
+
+The one file phpxe-desktop needs. The template's:
+
+```json
+{
+    "id": "com.example.notes",
+    "name": "Notes",
+    "version": "0.1.0",
+    "description": "A desktop app built with phpxe.",
+    "docroot": "public",
+    "entry": "public/index.php",
+    "php": { "version": ">=8.2", "extensions": ["json"] },
+    "window": { "width": 960, "height": 680, "minWidth": 520, "minHeight": 400, "icon": "icon.png", "background": "#f6f4ef" },
+    "build": {
+        "mode": "bundled",
+        "before": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"],
+        "exclude": ["*.md", "tests/", "pages/", "composer.lock"]
+    },
+    "dev": {
+        "watch": ["pages", "components", "src", "public"],
+        "run": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"]
+    },
+    "install": { "prompt": false, "categories": ["Utility"] }
+}
+```
+
+- **`id`, `name`, `version`, `description`** say what the app is. The id is forever ([New versions](chapter desktop-versions) explains why).
+- **`docroot`** is the folder served as files: `public/app.css` is `/app.css`.
+- **`entry`** is the PHP file that answers every other request: the **front controller**.
+- **`php`** is what the app needs: a version range and extensions. It's checked before the app starts and before a build bundles a PHP.
+- **`window`** is the first window's size, limits, icon and the colour shown while the first page loads.
+- **`build`** says how to package it. `before` compiles the pages; `exclude` leaves out what the built app doesn't need (the page sources are already compiled into `build/`).
+- **`dev`** is for `phpxe-desktop run`: what to watch, and what to run when something changes.
+- **`install`** describes the menu entry and the file types it opens.
+
+Every key is in the [manifest reference](chapter desktop-manifest-reference).
+
+## Pages and components
+
+`pages/*.html` are **phpxe** templates: HTML plus `{values}`, `<if>`, `<foreach>` and tags of your own. `components/layout.html` is a component, so pages use it as `<layout title="Notes">…</layout>`, and the page's content goes where the layout says `<children />`.
+
+The phpxe build compiles them into PHP in `build/`. At run time no template is parsed: each page is a PHP function that writes HTML. [phpxe templates for app developers](chapter desktop-phpxe-templates) covers the language.
+
+## public/index.php, the front controller
+
+phpxe-desktop sends every request that isn't a file in `public/` to this file. It decides what to do with the request, and draws a page with values:
+
+```php
+$loader = new AssemblyLoader(__DIR__ . '/../build', new PhpImporter());
+$loader->Context('index')
+    ->Set('notes', $notes)
+    ->Set('desktop', Desktop::IsDesktop())
+    ->Execute();
+```
+
+`Context('index')` is the compiled `pages/index.html`. Every `Set()` gives the page a value, and `Execute()` writes the HTML. [The front controller](chapter desktop-front-controller) shows how to route, handle forms and grow it.
+
+## public/app.js and app.css
+
+Ordinary files, served as they are. `app.js` is where the page talks to the desktop through `window.phpxe` ([The desktop from JavaScript](chapter desktop-js-api)).
+
+## src/
+
+Your own PHP classes, autoloaded by Composer under the `App\` namespace: `src/Tasks.php` is `App\Tasks`. Keep the front controller short, and put the work here.
+
+## What goes into the built file
+
+`phpxe-desktop build` packs the folder **except**:
+
+- anything in `build.exclude` (the template leaves out `*.md`, `tests/`, `pages/`, `composer.lock`);
+- always: `.git/`, `dist/`, `node_modules/`, editor folders, unfinished downloads.
+
+`vendor/` and `build/` **are** packed: the app needs them to run. So run `composer install` (better: `composer install --no-dev`) before building. `phpxe-desktop inspect dist/notes` lists what a built file holds.
+
+> **Warning:** Never let the app write into its own folder at run time. In a built app that folder is a copy unpacked into the cache, shared by every run of that version, and a new version replaces it. Data belongs in the data folder: [Keeping data](chapter desktop-keeping-data).

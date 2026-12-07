@@ -1,0 +1,44 @@
+# What's next
+
+Windows and macOS, protecting your code, serving from the archive, and how to follow along.
+
+phpxe-desktop 0.1 runs on Linux and does what an everyday desktop app needs. Here's what's coming, and how to keep up.
+
+## Windows and macOS
+
+The design was made for all three from the start:
+
+- **The window and webview** library (tao and wry) already supports **WebView2** on Windows and **WKWebView** on macOS.
+- **PHP** runs the same way: PHP's built-in server and a static PHP for each system.
+- **The control socket** becomes a named pipe on Windows; Unix sockets work on macOS.
+- **Installing** turns into the system's own conventions: Start menu shortcuts and file associations on Windows, an `.app` bundle on macOS.
+
+Apps written today won't need changes: the same manifest, `Desktop` class and `window.phpxe`.
+
+## Protecting your code
+
+A built file is a launcher plus a zip, so anyone can unpack your app's PHP and read it. Planned:
+
+- **Obfuscating** PHP and JavaScript at build time (names, comments, whitespace, strings) as a build option.
+- **Encrypting the packed app**, so the files can't simply be listed and read out of the file.
+
+No scheme stops a determined person on their own computer: PHP has to read the code to run it. These make casual copying much harder.
+
+## Serving from the archive
+
+Today the app is unpacked into the cache on first start. Like Electron's **asar** archives, phpxe-desktop could instead serve pages, styles and scripts straight from inside the file, and give PHP its code through a stream wrapper or a preloaded archive. That means no unpacked copy lying around, a faster first start, and one file to trust. It works well with the protection above. It's being explored.
+
+## Also on the list
+
+- An **updater**: a feed of versions, signed files, an "update available" notice.
+- **Menus and a tray icon** from the manifest.
+- **More from the computer**: global shortcuts, printing, opening files dropped on the window.
+- **Packaging** as `.deb`, AppImage or Flatpak for people who prefer their package manager.
+
+## Following along
+
+- The code, issues and releases: the `acidtumbleweed/phpxe-desktop` repository on GitHub. Each release has the launcher for x86_64 and aarch64, with SHA-256 checksums.
+- Static PHPs: the repository's `runtimes` release (Actions → Static PHP).
+- phpxe itself (the template compiler) and xepress (the CMS) have their own guides.
+
+Built something with it? The `examples/` folder is the place for small, clear apps that show one idea each.

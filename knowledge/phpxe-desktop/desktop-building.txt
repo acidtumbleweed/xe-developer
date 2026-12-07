@@ -1,0 +1,73 @@
+# Building the single file
+
+What build does step by step, before commands, excludes, the two modes, the file's name, and looking inside with inspect.
+
+`phpxe-desktop build` turns an app's folder into one executable file. This chapter goes through what it does, how to control it, and how to check the result.
+
+```bash
+phpxe-desktop build [folder] [--mode bundled|system] [--runtime <php>] [-o <file>] [--skip-before]
+```
+
+## What happens, step by step
+
+1. **Read the manifest** and check it: an id, a name, an entry that exists, valid placeholders and version ranges.
+2. **Run `build.before`**, each command in the app's folder with `sh -c`. In a phpxe app that's the page build, so the file always holds current pages. A command that fails stops the build. `--skip-before` skips this step (when you've just built the pages yourself).
+3. **Choose the PHP** (bundled mode): `--runtime` if given, else `build.runtime` from the manifest, else the newest stored runtime that fits. Then check it really fits: PHP version and every extension in `php.extensions`. A runtime that doesn't fit stops the build with what's missing.
+4. **Pack** the app folder into `app/` in a zip, leaving out what `build.exclude` and the always-excluded list say, and the runtime into `runtime/`.
+5. **Write the file**: the launcher (the `phpxe-desktop` program's own bytes), then the zip, then a short trailer that marks where the zip starts, with its length and its SHA-256. The file is made executable.
+
+The result, by default, is `dist/<command>`. The command is `install.command`, or else the app's name in lower case with spaces and symbols turned into `-` (**To-do** gives `to-do`, **My Notes** gives `my-notes`). `-o` writes it somewhere else.
+
+## The two modes
+
+| | `bundled` (default in the template) | `system` |
+|---|---|---|
+| PHP | Inside the file | The computer's own, chosen by its runtime config |
+| Size | 15–40 MB | About 3 MB + your app |
+| Runs on | Any Linux of the same processor type | Computers with a fitting PHP (and the extensions you need) |
+| Good for | Handing out to anyone | Your own computers, a team with a standard setup, servers |
+
+Choose in the manifest (`build.mode`) or per build (`--mode system`). [PHP runtimes](chapter desktop-runtimes) covers both sides.
+
+## Excludes
+
+`build.exclude` uses gitignore-style patterns:
+
+| Pattern | Leaves out |
+|---|---|
+| `tests/` | Every folder called `tests`, anywhere. |
+| `*.md` | Every file ending in `.md`, anywhere. |
+| `docs/*.pdf` | PDFs directly in the top-level `docs/`. |
+| `storage/**` | Everything under the top-level `storage/`. |
+| `composer.lock` | That name, anywhere. |
+
+Always left out, whatever you say: `.git/`, `dist/`, `node_modules/`, `.phpxe-desktop/`, `.idea/`, `.vscode/`, `.DS_Store`, unfinished `*.partial` files.
+
+**What to exclude:** sources that were compiled (`pages/` once they're in `build/`), tests, docs, development data (`storage/`), anything large the app doesn't read.
+
+**What not to exclude:** `vendor/` and `build/`. Run `composer install --no-dev` first so `vendor/` holds only what the app needs.
+
+### Packages installed from folders
+
+If your `composer.json` uses `path` repositories (a package from a folder next to your app, linked into `vendor/`), the build follows the link but leaves out that package's own `.git/`, `vendor/`, `node_modules/`, the entries in *its* `.gitignore` and its `composer.json`'s `archive.exclude`. A linked package that's a whole project with its own build output doesn't bloat your app.
+
+## Looking inside
+
+```bash
+phpxe-desktop inspect dist/to-do
+```
+
+```
+To-do 0.1.0 (com.yourname.todo)
+  app:     213 files, 0.4 MB
+  PHP:     8.3.6 packed (x86_64-linux-gnu), 85.7 MB, core date … pdo_sqlite … zip
+  payload: 34786367 (sha256 bd5405f6ef03be71)
+```
+
+If the app part is bigger than you expect, check `vendor/` for development packages, and `build.exclude`.
+
+## Builds you can trust
+
+- **The hash is the version's identity.** The SHA-256 in the trailer names the folder the app unpacks into, and changes with any change in the app or its PHP. A file that's been cut short in transit is caught ("its app is cut short") and won't start. To prove a download is the one you built, publish its SHA-256 next to it (`sha256sum dist/to-do`) as phpxe-desktop's own releases do.
+- **The same folder gives the same app.** Build from a clean checkout (or CI) for releases, so nothing from your local experiments slips in.
+- **Build on the same kind of processor you target.** The launcher in the file is the `phpxe-desktop` you built with: x86_64 builds x86_64 apps, aarch64 builds aarch64 apps. For both, build twice (a CI job per processor, as phpxe-desktop's own release does).

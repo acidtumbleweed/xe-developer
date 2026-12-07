@@ -1,0 +1,137 @@
+# Windows and events
+
+The main window and the others, labels, sizes and titles, links and target=_blank, downloads, and events between PHP and every window.
+
+An app starts with one window and can open more. This chapter covers how windows behave, how to manage them, and how PHP and windows tell each other what happened.
+
+## The main window
+
+The first window is labelled **`main`**. Its size, limits and look come from the manifest's `window` section:
+
+```json
+"window": {
+    "width": 1100, "height": 760,
+    "minWidth": 600, "minHeight": 400,
+    "resizable": true,
+    "maximized": false,
+    "fullscreen": false,
+    "decorations": true,
+    "icon": "icon.png",
+    "background": "#f6f4ef",
+    "contextMenu": false
+}
+```
+
+- **`background`** is the colour shown before the first page paints. Match your page's background and the app never flashes white.
+- **`title`** is optional. Without it the window's title follows the page's `<title>`, as a browser tab does, and starts as the app's name.
+- **`decorations: false`** removes the system's title bar (for apps that draw their own).
+- **`contextMenu`**: by default there's no browser right-click menu (Back, Reload, Inspect make no sense in an app). Text fields, editable areas and selected text keep theirs. Set `true` to keep it everywhere.
+
+Closing the **last** window quits the app, and PHP stops with it.
+
+## More windows
+
+From JavaScript or PHP:
+
+```js
+const label = await phpxe.window.open('/notes/3', { width: 600, height: 500, title: 'Note', label: 'note-3' });
+```
+
+```php
+Desktop::OpenWindow('/notes/3', ['width' => 600, 'height' => 500, 'label' => 'note-3']);
+```
+
+- A window always shows one of **the app's own pages**. To show another website, open it in the user's browser (`shell.open`).
+- **Labels** name windows, so you can act on them later. Without one you get `window-2`, `window-3` and so on. Opening a label that's already open is an error: to bring it forward, `focus` it.
+- Every window shares the app's PHP, session, cookies and storage. They're the same app.
+
+The windows also behave like an app's on their own:
+
+| In a page | What happens |
+|---|---|
+| A link to another site | Opens in the user's browser. The window stays on your app. |
+| `<a target="_blank">` or `window.open()` to your own page | Opens another app window. |
+| A download (`Content-Disposition: attachment`) | Saved to Downloads, with a notification. |
+| `<a href="mailto:…">` | The user's mail app. |
+
+## Managing them
+
+| | JavaScript | PHP |
+|---|---|---|
+| Close | `phpxe.window.close({label})` | `Desktop::CloseWindow($label)` |
+| Title | `phpxe.window.setTitle(t, {label})` | `Desktop::SetTitle($t, $label)` |
+| Size | `phpxe.window.setSize(w, h)` | `Desktop::Call('window.setSize', [...])` |
+| Minimize, maximize, full screen | `phpxe.window.minimize()`, `.maximize(on)`, `.fullscreen(on)` | `Desktop::Call('window.maximize', ['on' => true])` … |
+| Always on top | `phpxe.window.alwaysOnTop(on)` | `Desktop::Call('window.alwaysOnTop', ['on' => true])` |
+| Bring forward | `phpxe.window.focus({label})` | `Desktop::Call('window.focus', ['label' => …])` |
+| List | `phpxe.window.list()` | `Desktop::Windows()` |
+
+From a page, calls act on **its own window** unless you give a label. From PHP they act on **`main`** unless you give a label.
+
+## Events
+
+Pages often need to know that something changed elsewhere: a note was saved in another window, or a background job made progress. **Events** carry a name and any JSON-able data.
+
+**From PHP to the pages:**
+
+```php
+Desktop::Emit('note-saved', ['id' => $id, 'title' => $title]);          // every window
+Desktop::Emit('progress', ['done' => 40, 'of' => 100], 'main');          // one window
+```
+
+**From one window to the others:**
+
+```js
+await phpxe.emit('note-saved', { id: 3 });
+```
+
+**Listening**, in any page:
+
+```js
+phpxe.on('note-saved', ({ id, title }) => {
+  document.querySelector(`[data-note="${id}"] .title`).textContent = title;
+});
+```
+
+### Example: a list that stays current
+
+The list window shows notes. Each note opens in its own window. When a note is saved, the list updates without reloading:
+
+```php
+// public/index.php, saving a note
+$notes->Save($id, $_POST['title'], $_POST['body']);
+if (Desktop::IsDesktop()) {
+    Desktop::Emit('note-saved', ['id' => $id, 'title' => $_POST['title']]);
+}
+header('Location: /notes/' . $id, true, 303);
+```
+
+```js
+// public/app.js, in the list window
+if (window.phpxe && phpxe.label === 'main') {
+  phpxe.on('note-saved', ({ id, title }) => {
+    const row = document.querySelector(`[data-note="${id}"]`);
+    if (row) row.querySelector('.title').textContent = title;
+    else location.reload();
+  });
+}
+```
+
+### Example: progress from a long job
+
+```php
+// POST /import: a long import that reports as it goes
+set_time_limit(0);
+foreach ($rows as $i => $row) {
+    $db->Insert($row);
+    if ($i % 100 === 0) Desktop::Emit('import', ['done' => $i, 'of' => count($rows)]);
+}
+Desktop::Emit('import', ['done' => count($rows), 'of' => count($rows)]);
+```
+
+```js
+phpxe.on('import', ({ done, of }) => { progress.max = of; progress.value = done; });
+fetch('/import', { method: 'POST' });   // don't await it: the events show the progress
+```
+
+PHP's server answers several requests at once (`php.workers`), so the window stays responsive while the import runs.

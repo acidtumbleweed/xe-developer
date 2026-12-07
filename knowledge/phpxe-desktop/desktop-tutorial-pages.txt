@@ -1,0 +1,199 @@
+# Tutorial 3: pages, components and forms
+
+A task-item component, a page with a loop and an empty state, and a front controller that answers forms with post-redirect-get.
+
+Now the to-do app gets its screen: a component for one task, a page that lists them, and a front controller that answers the forms. Have `phpxe-desktop run` going while you work, so each save shows up in the window.
+
+## One task: a component
+
+A **component** in phpxe is an HTML file in `components/`. Its file name is its tag: `components/task-item.html` is `<task-item>`. Its attributes become its variables.
+
+Create `components/task-item.html`:
+
+```html
+<li class="task" class:done="{task[done]}">
+    <form method="post" action="/toggle">
+        <input type="hidden" name="id" value="{task[id]}">
+        <button type="submit" class="tick" title="Done / not done"><if cond="{task[done]}">☑<else />☐</if></button>
+    </form>
+    <span class="title">{task[title]}</span>
+    <form method="post" action="/delete" data-confirm="Delete “{task[title]}”?">
+        <input type="hidden" name="id" value="{task[id]}">
+        <button type="submit" class="remove" title="Delete">✕</button>
+    </form>
+</li>
+```
+
+- **`{task[title]}`** prints a value from the `task` array, **escaped**. A task called `<b>hi</b>` shows those characters; it never becomes markup. You don't have to remember to escape anything.
+- **`class:done="{task[done]}"`** adds the class `done` only when the task is done.
+- **`<if cond="…">…<else />…</if>`** picks the ticked or empty box.
+- Each button is its own little form. Ticking, deleting and adding all work with no JavaScript at all.
+- **`data-confirm`** is for later: chapter 4 uses it to ask before deleting.
+
+## The page
+
+Replace `pages/index.html` with:
+
+```html
+<layout title="To-do">
+    <header class="top">
+        <h1>To-do</h1>
+        <p class="muted" id="count" data-open="{open}">{open} to do · {done} done</p>
+    </header>
+
+    <form method="post" action="/add" class="add">
+        <input name="title" placeholder="What needs doing?" autofocus required maxlength="200">
+        <button type="submit" class="primary">Add</button>
+    </form>
+
+    <ul class="tasks">
+        <foreach collection="{tasks}" as="task">
+            <task-item task="{task}" />
+        <else />
+            <li class="empty muted">Nothing to do. Add something above.</li>
+        </foreach>
+    </ul>
+
+    <div class="buttons">
+        <if cond="{done}">
+            <form method="post" action="/clear"><button type="submit">Clear done</button></form>
+        </if>
+        <if cond="{desktop}">
+            <form method="post" action="/export"><button type="submit">Export…</button></form>
+        </if>
+    </div>
+    <if cond="{message}"><p class="message">{message}</p></if>
+</layout>
+```
+
+- **`<layout title="To-do">`** wraps the page in `components/layout.html` (the template's): the `<head>`, the stylesheet, the script. The page's content goes where the layout has `<children />`.
+- **`<foreach collection="{tasks}" as="task">`** repeats `<task-item>` for each task. `task="{task}"` passes the whole array, keeping its type.
+- **`<else />` inside `<foreach>`** is what shows when the list is empty.
+- **`<if cond="{done}">`**: "Clear done" only appears when there's something to clear (0 is false).
+- **`<if cond="{desktop}">`**: Export needs the desktop's save dialog, so it only shows in the app, not in a browser.
+
+## The front controller
+
+Every request that isn't a file in `public/` comes to `public/index.php`. Replace the template's with:
+
+```php
+<?php
+
+/*
+ * The to-do app's front controller: every request that isn't a file in public/ comes here.
+ * It runs the same in phpxe-desktop and in a browser (php -S): the desktop parts check Desktop::IsDesktop().
+ */
+
+use Acidtumbleweed\Phpxe\Assembly\AssemblyLoader;
+use Acidtumbleweed\Phpxe\Assembly\Pipeline\Import\PhpImporter;
+use App\Tasks;
+use Phpxe\Desktop\Desktop;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+$desktop = Desktop::IsDesktop();
+$dataDir = $desktop ? Desktop::DataDir() : __DIR__ . '/../storage';
+@mkdir($dataDir, 0775, true);
+$tasks = new Tasks($dataDir . '/tasks.sqlite');
+
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+session_start();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST')
+{
+    $id = (int)($_POST['id'] ?? 0);
+    switch ($path)
+    {
+        case '/add':
+            $tasks->Add((string)($_POST['title'] ?? ''));
+            break;
+        case '/toggle':
+            $tasks->Toggle($id);
+            break;
+        case '/delete':
+            $tasks->Delete($id);
+            break;
+        case '/clear':
+            $n = $tasks->ClearDone();
+            $_SESSION['message'] = "Cleared $n done " . ($n === 1 ? 'task' : 'tasks') . '.';
+            break;
+        case '/export':
+            if ($desktop && ($file = Desktop::SaveFile(['title' => 'Export the list', 'name' => 'to-do.md'])) !== null)
+            {
+                file_put_contents($file, $tasks->Markdown());
+                Desktop::Notify('List exported', basename($file));
+                $_SESSION['message'] = 'Exported to ' . $file . '.';
+            }
+            break;
+    }
+    // Post, then redirect: reloading the page never sends the form twice.
+    header('Location: /', true, 303);
+    exit;
+}
+
+if ($path === '/api/tasks')
+{
+    header('Content-Type: application/json');
+    echo json_encode($tasks->All());
+    exit;
+}
+
+if ($path !== '/')
+{
+    http_response_code(404);
+    echo 'Not found';
+    exit;
+}
+
+$all = $tasks->All();
+$done = count(array_filter($all, fn(array $t) => $t['done']));
+$message = $_SESSION['message'] ?? '';
+unset($_SESSION['message']);
+
+$loader = new AssemblyLoader(__DIR__ . '/../build', new PhpImporter());
+$loader->Context('index')
+    ->Set('desktop', $desktop)
+    ->Set('tasks', $all)
+    ->Set('open', count($all) - $done)
+    ->Set('done', $done)
+    ->Set('message', $message)
+    ->Execute();
+```
+
+(The `/export` branch is explained in the next chapter.) Reading it from the top:
+
+1. **Where the data goes**: the data folder in the app, `storage/` in a browser.
+2. **POST requests** change something, then **redirect** to `/` with status 303. This is *post-redirect-get*: after every change the window shows a fresh `GET /`, so F5 or going back never adds the same task twice.
+3. **Messages across the redirect** ride in the session ("Cleared 2 done tasks."), shown once and removed. Sessions work exactly as on a website.
+4. **`/api/tasks`** returns the list as JSON. The app doesn't need it yet, but it's how JavaScript would ask for data ([The front controller](chapter desktop-front-controller)).
+5. **Anything else** is a 404.
+6. **The page**: `Context('index')` is the compiled `pages/index.html`, and each `Set()` is a value it uses.
+
+## The styles
+
+Add to the end of `public/app.css`:
+
+```css
+.add { display: flex; gap: 8px; margin-bottom: 16px; }
+.add input { flex: 1; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
+.tasks { list-style: none; margin: 0 0 16px; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.task, .empty { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.task:last-child, .empty:last-child { border-bottom: 0; }
+.task form { margin: 0; }
+.task .title { flex: 1; overflow-wrap: anywhere; }
+.task.done .title { color: var(--muted); text-decoration: line-through; }
+.tick, .remove { border: 0; background: none; padding: 2px 6px; font-size: 18px; line-height: 1; }
+.remove { color: var(--muted); font-size: 14px; }
+.remove:hover { color: #c62828; }
+.buttons form { margin: 0; }
+```
+
+The template's stylesheet already has light and dark colours as CSS variables, and switches with the system's dark mode.
+
+## Try it
+
+Save everything. The window reloads with an empty list. Add a few tasks, tick one off, clear done. Close the app and run it again: the tasks are still there, in `~/.local/share/com.yourname.todo/tasks.sqlite`.
+
+> **Tip:** If the window shows an error instead, look at the terminal. A typo in a template is reported by the phpxe build with its file, line and column; a PHP error is in PHP's log.
+
+Next: [Tutorial 4: making it a desktop app](chapter desktop-tutorial-desktop).

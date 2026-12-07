@@ -1,0 +1,117 @@
+# How phpxe and phpxe-desktop apps are made (the foundation)
+
+Written for the assistant in xe-developer. The two READMEs that follow are the reference; this is how the pieces fit
+together and what good judgement looks like in these apps. The full guides (phpxe: 35 chapters, phpxe-desktop: 28) are
+in the `docs` look-up: ask for a chapter by name when a detail matters.
+
+## The stack, top to bottom
+
+- **phpxe** compiles HTML templates (pages and components) into PHP once, at build time: `vendor/bin/phpxe build pages
+  build --config=phpxe.json --format=php` (or the default `native`). At run time only the small runtime
+  (`AssemblyLoader` → `Context` → `Set()` → `Execute()`/`Render()`) runs the compiled pages. Templates have no logic of
+  their own beyond conditions, loops and components: anything that computes belongs in PHP.
+- **phpxe-desktop** turns a folder with `phpxe-desktop.json` into a desktop app: a Rust launcher starts PHP's built-in
+  server on 127.0.0.1 and opens native windows (WebKitGTK on Linux) on the app's pages. Every request that isn't a file
+  in `docroot` (public/) goes to the `entry` (public/index.php), exactly as on a web server. One file per app comes
+  out of `phpxe-desktop build` (dist/<name>), with PHP inside it ("bundled") or using the computer's PHP ("system").
+- **The OS**: PHP uses `Phpxe\Desktop\Desktop` (data folder, dialogs, notifications, windows, events, clipboard);
+  pages use `window.phpxe` (the same, from JavaScript; it only exists on the app's own pages). `Desktop::IsDesktop()` is
+  false under a plain web server, so the same app runs in a browser too: keep that working (fall back to a local
+  storage folder, hide desktop-only buttons).
+- **Console apps** (`"kind": "console"`): `entry` is a script run with `$argv`, stdin/stdout and an exit code. No
+  server, no windows, no Desktop bridge: `PHPXE_DATA`/`PHPXE_CACHE` for folders. Write errors to STDERR, exit non-zero
+  on failure, give `help`.
+- **xepress** apps (kind xepress) are the xepress CMS with a manifest: follow the app's own README.md and CLAUDE.md
+  (read them with the `docs` look-up, name `app`), not general rules: it has its own build (`php bin/xepress build`),
+  schema patches and themes.
+
+## An app folder
+
+```
+phpxe-desktop.json   the manifest: id (never change it once shipped), name, version, docroot, entry, php, window, build, dev
+composer.json        acidtumbleweed/phpxe-desktop (runtime), phpxe (compiler: require-dev when possible), plugins like phpxe-bulma (dev)
+phpxe.json           {"componentDirectory": "components"} (+ components with classes, defaults, plugins)
+pages/               one .html per page: pages/about.html → build/about (Context('about')); folders mirror
+components/          one .html per component: components/note-card.html is used as <note-card …>
+src/                 the app's PHP classes (composer autoload, PSR-4)
+public/              index.php (the front controller) + CSS, JS, images served as they are
+build/               compiled templates: generated, never edited, usually gitignored
+storage/             a local data folder used only outside the desktop (gitignored)
+```
+
+The manifest's `dev.run` (usually the same phpxe build command) runs on every change during `phpxe-desktop run`, and
+`build.before` before packaging. After changing templates, the `check` look-up compiles them and gives any errors with
+file and line: use it before saying a change is done.
+
+## Pages and components: judgement
+
+- A page template is usually a layout component wrapping the page's content: `<layout title="Notes">…</layout>`, with
+  components/layout.html holding the `<!DOCTYPE html>`, head, CSS/JS links and `<children />`. Reuse the app's own
+  layout; don't paste a second `<html>` skeleton into a page.
+- Make a component when markup repeats or has a name of its own (a card, a row, a form field, a toolbar). Attributes
+  are its inputs (`<note-card title="{n[title]}" when="{n[when]}" />`), `<children />` its content, named slots
+  (`<slot name="actions">`) for several regions, `{...rest}` on its root element to pass on `class`, `id`, `data-*`, `aria-*` (a `class`
+  given then joins the element's own class).
+- Keep a component's variables to what it's given: every variable it uses must be an attribute (or set by its class),
+  and an attribute that may be missing is written `{name?}`. Undefined variables are a runtime error naming the file
+  and line.
+- Logic goes in PHP: the front controller (or a class it uses) prepares plain arrays and sets them; templates only
+  show them. A component that needs logic gets a class (`phpxe.json` "components": {"name": {"class", "template"}}),
+  whose `Process()` sets variables and may return false to render nothing.
+- Values are escaped. Only markup you made safe yourself goes in through `HtmlVariable`. A literal `{name}` in a
+  template is `\{name}` (or `&#123;name}`); braces inside `<script>`, `<style>` and comments are left alone. `<?php` is
+  refused in templates.
+- Conditions: `<if cond="{x}">`, `not`, `eq`/`gt`/`gte`/`lt`/`lte="…"`, `<elseif cond=… />`, `<else />`. Classes:
+  `class:active="{on}"`. Loops: `<foreach collection="{items}" as="item" key="i">…<else />(empty)</foreach>`,
+  `<is_first>`, `<is_last>`. Boolean HTML attributes (checked, selected, disabled): use a spread of a map
+  (`<input type="checkbox" {...attrs}>` with `['checked' => true]`) or an `<if>`, never `checked="{b}"` (that prints
+  "1" or "" and the attribute is there either way).
+- With phpxe-bulma installed, prefer its `bulma-*` components over hand-written Bulma markup, and Bulma's variables over
+  fixed colours; check the app's composer.json and list_components to see what's there before writing new ones.
+
+## The front controller
+
+- One file, routes as `if`/`match` on method and path, then `$loader->Context('<page>')->Set(…)->Execute()`.
+  `AssemblyLoader(__DIR__ . '/../build', new PhpImporter())` for the php format; match what the app already does.
+- Forms POST and then redirect (303) to a page; messages for the next page go in the session. JSON endpoints answer
+  with `Content-Type: application/json` and a status code; read JSON bodies from `php://input`.
+- Lasting data lives in `Desktop::DataDir()` (~/.local/share/<id>), rebuildable data in `Desktop::CacheDir()`. Never
+  write into the app's own folder: an installed app runs from a read-only unpacked copy (or a phar). SQLite through PDO
+  in the data folder is the usual database; create tables on first use or with a small migration step.
+- Dialogs (`Desktop::OpenFile/SaveFile`) wait for the person and return null when cancelled: always handle null.
+- The launcher already refuses requests from anywhere but the app's own windows (a per-run token and Host check), but
+  still escape output, validate input, and never pass user text to a shell: run programs with an argument list
+  (`proc_open([...])`), never a command string.
+
+## Building, protecting, shipping
+
+- `build.mode` bundled (PHP inside: runs anywhere, the usual choice) or system; console apps also `script`.
+  `build.exclude` keeps tests, docs and sources out (`*.md`, `tests/`, `pages/` once compiled, `composer.lock`).
+- `build.protect: pack` puts everything in a phar: then `glob()`, `realpath()` and `chdir()` don't work on the app's
+  own files (`is_file`, `file_get_contents`, `scandir`, `require` do), the app folder is read-only, and a script of the
+  app can't be started with `php <file>` (use `php -r 'require $argv[1];' <file>`). Write code that survives this:
+  paths from `__DIR__`, lists of files with `scandir`, no writes beside the code.
+- `php.extensions` must list every extension the code uses (pdo_sqlite, mbstring, curl, gd…): a bundled PHP is checked
+  against it before building, and a missing one stops the app at start with a clear message.
+- The version in phpxe-desktop.json is what people see and what updates compare: bump it for a release.
+
+## The desktop window (WebKitGTK)
+
+- Animate only `opacity` and `transform`. Large `filter: blur()`, `backdrop-filter` and `mix-blend-mode` over moving
+  content are slow in WebKitGTK and make windows choppy; prefer gradients and plain transparency.
+- Links to other sites open in the browser; `target="_blank"` on the app's own address opens another app window
+  (or use `phpxe.window.open` with a label). Downloads go to Downloads with a notification.
+- There's no browser right-click menu by default, F5/F12 only while developing. Layouts should fit the manifest's
+  `window.minWidth`/`minHeight`.
+- Plain JavaScript modules in public/ (no build step) are the norm in these apps; keep to the app's existing style.
+
+## Working on someone's app
+
+- Read before you write: the manifest, phpxe.json, the layout, a page or two, and the files you'll change. Follow the
+  app's naming, indentation and patterns, even where you'd choose differently.
+- Changes are whole files: when you change one, keep everything you didn't mean to change, byte for byte.
+- Prefer a small, complete change that compiles over a large one: check it, say what to try, and offer the next step.
+- A new app: pick the template closest to what's asked (hello for a window app, console for a command, todo for a
+  database app, xepress for a site), then build from there once it exists.
+- Git: commit what belongs together with a message that says what changed and why; pull before push when behind;
+  never push without being asked.

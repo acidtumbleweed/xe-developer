@@ -1,0 +1,65 @@
+# What is phpxe-desktop?
+
+Desktop apps written like websites: phpxe pages and PHP, in a native window, handed out as one file that runs on its own.
+
+**phpxe-desktop** turns a phpxe app into a desktop app. You write pages and components with phpxe, handle requests with ordinary PHP, and get **one executable file** that opens its own native window, shows your pages in it, and can reach the computer: files, dialogs, notifications, the clipboard, more windows.
+
+Nobody who runs your app needs PHP, a web server or a browser installed. The file carries everything, and it can install itself into the applications menu.
+
+## The idea
+
+Most desktop apps today are web pages in a window. Electron does it by shipping a whole copy of Chromium and Node.js with every app, which is why a simple Electron app weighs 150 MB or more.
+
+phpxe-desktop does the same job with what the computer already has, plus PHP:
+
+| | Electron | phpxe-desktop |
+|---|---|---|
+| The window | Chromium, shipped with the app | The OS's own webview (WebKitGTK on Linux) |
+| The code behind the pages | Node.js | PHP, through PHP's built-in web server |
+| The pages | HTML, CSS, JavaScript | phpxe templates compiled to PHP, CSS, JavaScript |
+| A small app | 150 MB+ | about 3 MB with the computer's PHP, 15–35 MB with PHP inside |
+
+If you can build a website with PHP, you can build a desktop app. Forms post, pages redirect, sessions work, `file_get_contents` and PDO work. The difference is that the "website" runs on the user's own computer, for one person, in a window that looks like any other app's.
+
+## What you get
+
+- **One file.** `dist/notes` is the whole app. Copy it anywhere and run it.
+- **PHP inside, or not.** *Bundled* builds carry their own PHP and run on any Linux. *System* builds are tiny and use a PHP that's already installed.
+- **A real window.** Its own icon and title, minimum size, full screen, several windows, no address bar, no browser menus.
+- **The desktop from PHP and from JavaScript.** `Desktop::OpenFile()` in PHP and `phpxe.dialog.open()` in JavaScript both open the system's file picker. Notifications, clipboard and windows work the same way.
+- **Installing built in.** `./notes --install` adds it to the applications menu with its icon and file types. `--uninstall` takes away exactly what it added.
+- **A working loop while you develop.** `phpxe-desktop run` rebuilds your pages and reloads the window every time you save. F12 opens the web inspector.
+- **xepress too.** A whole xepress site runs as a desktop app with a short manifest.
+
+## How it fits together
+
+```
+                    ┌───────────── dist/notes (one file) ─────────────┐
+                    │ launcher (Rust)  │  zip: your app + PHP  │ trailer │
+                    └────────┬─────────────────────────────────────────┘
+                             │ starts
+          ┌──────────────────┼──────────────────────┐
+          ▼                  ▼                      ▼
+   native window(s)    PHP's built-in server    control socket
+   (OS webview)  ───►  127.0.0.1:<port>   ◄───  (PHP asks for dialogs,
+     window.phpxe       your front controller     notifications, windows)
+```
+
+1. You start the file. The **launcher** (a small Rust program at the front of the file) finds the app packed at its end, and unpacks it once into a cache folder.
+2. It starts **PHP's built-in web server** on `127.0.0.1`, at a port only this run knows, with a secret token, so other programs can't use your app's pages.
+3. It opens a **native window** showing your start page. Every click, form and link is an ordinary HTTP request to that server, answered by your PHP.
+4. When the page or your PHP wants something from the desktop, they ask the launcher. Pages use `window.phpxe`, and PHP uses `Phpxe\Desktop\Desktop`.
+5. When the last window closes, PHP stops.
+
+[How it works inside](chapter desktop-how-it-works) goes through every piece in detail.
+
+## What it runs on
+
+- **Linux** now: Ubuntu 22.04 and newer, Debian 12, Fedora, and anything with WebKitGTK 4.1, on x86_64 and arm64 (a Raspberry Pi 4 or 5 included).
+- **Windows and macOS** are next ([What's next](chapter desktop-whats-next)). Apps won't need changes: the same manifest and the same APIs.
+
+## How to read this guide
+
+- New to it? Read [Setting up your computer](chapter desktop-setting-up), then [Your first app](chapter desktop-first-app).
+- Learn by building? The [tutorial](category:desktop-tutorial) makes a complete to-do app in five steps.
+- Looking something up? The [manifest reference](chapter desktop-manifest-reference) and [command reference](chapter desktop-command-reference) have every key and option.

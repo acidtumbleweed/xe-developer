@@ -1,0 +1,115 @@
+# Loading and rendering
+
+The AssemblyLoader, contexts, Render or Execute, and a complete front controller.
+
+The runtime is one small library (`phpxe-assembly`) with three classes you use directly: an **AssemblyLoader** finds compiled pages, an **Assembly** is one compiled page, and a **Context** is one rendering of it.
+
+## The loader
+
+```php
+use Acidtumbleweed\Phpxe\Assembly\AssemblyLoader;
+
+$loader = new AssemblyLoader(__DIR__ . '/../build');
+```
+
+`new AssemblyLoader($root, $importer = new PhpImporter(), $apcuPrefix = null)`:
+
+- `$root` is the build folder. Paths are resolved when pages load, so the folder can be moved or deployed anywhere.
+- `$importer` reads one format: `PhpImporter` for `native` and `php` builds (the default), `SerializedImporter` for `pxe`.
+- `$apcuPrefix` turns on APCu caching across requests (for `pxe` and `php`; see [Output formats](chapter phpxe-output-formats)).
+
+If the build has a `runtime.php` (plugin code and services), the loader includes it as soon as it's created.
+
+Make **one loader per request** and use it for everything: it remembers each assembly it has loaded, so a component used twenty times on a page is loaded once.
+
+## Loading and rendering
+
+```php
+$html = $loader->Context('blog/post')       // load build/blog/post.php, start a context
+    ->Set('post', $post)
+    ->Set('siteName', 'Acme')
+    ->Render();                              // run it, return the HTML
+```
+
+`Context($name)` is a shortcut for `Load($name)->CreateContext($loader)`. Names are the page paths without extension: `index`, `blog/post`, `com/post-card`.
+
+A name that isn't in the build throws:
+
+```
+Failed to load assembly 'blog/missing' from '/srv/site/build/blog/missing'.
+```
+
+## Render or Execute
+
+| Method | Output | When it fails |
+|---|---|---|
+| `Render(): string` | returns the HTML | nothing is output; the exception propagates |
+| `Execute(): void` | echoes as it goes | what was echoed before the error is already sent |
+
+`Execute()` streams and uses no buffer, which is slightly faster for large pages. `Render()` lets you send a clean error page instead when something goes wrong, and lets you post-process, cache or measure the HTML. **Use `Render()` unless you have a reason not to.**
+
+```php
+try {
+    $html = $loader->Context('blog/post')->Set('post', $post)->Render();
+} catch (\Throwable $e) {
+    http_response_code(500);
+    $html = $loader->Context('500')->Render();
+    error_log($e);
+}
+echo $html;
+```
+
+## Setting values
+
+`Set($name, $value)` returns the context, so calls chain. Any PHP value works: strings, numbers, booleans, null, arrays (lists or maps), objects. [Values and types](chapter phpxe-values-and-types) covers how each behaves.
+
+Values set on a context are **globals**: the page and every component it uses can read them.
+
+A context can be rendered more than once, with more `Set()` calls in between:
+
+```php
+$context = $loader->Context('email/digest');
+foreach ($people as $person)
+    $mails[] = $context->Set('person', $person)->Render();
+```
+
+## Assemblies are shared, contexts aren't
+
+An `Assembly` is immutable: it holds no request data, and any number of contexts can run it, one after another or (in long-running servers) at the same time. A `Context` holds everything about one render: variables, component class instances, loop positions. Don't share a context between unrelated renders.
+
+## Registering assemblies yourself
+
+`Register($name, $assembly)` adds an assembly to a loader without a file, which is how in-memory compiles and tests provide components:
+
+```php
+$loader->Register('com/post-card', $compiler->Compile($template, 'post-card.html'));
+```
+
+## A complete front controller
+
+```php
+<?php
+require __DIR__ . '/../vendor/autoload.php';
+
+use Acidtumbleweed\Phpxe\Assembly\AssemblyLoader;
+
+$loader = new AssemblyLoader(__DIR__ . '/../build');
+$path = trim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/');
+
+[$page, $data, $status] = match (true) {
+    $path === '' => ['index', ['posts' => Posts::Latest(10)], 200],
+    str_starts_with($path, 'blog/') && ($post = Posts::Find(substr($path, 5))) => ['blog/post', ['post' => $post], 200],
+    default => ['404', [], 404],
+};
+
+$context = $loader->Context($page)->Set('siteName', 'Acme')->Set('year', date('Y'));
+foreach ($data as $name => $value)
+    $context->Set($name, $value);
+
+http_response_code($status);
+echo $context->Render();
+```
+
+[The example blog](chapter phpxe-the-example-blog) is a fuller version, with a menu, tags, search and pagination.
+
+Next: [Values and types](chapter phpxe-values-and-types).

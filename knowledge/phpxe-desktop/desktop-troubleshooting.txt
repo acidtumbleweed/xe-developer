@@ -1,0 +1,102 @@
+# Troubleshooting
+
+Blank windows, PHP that won't start, missing extensions, no display, logs, the inspector, and starting again from clean.
+
+When something doesn't work, start here. Most problems show their cause in one of three places:
+
+| Where | What's there |
+|---|---|
+| **The terminal** (under `phpxe-desktop run`) | PHP's log: errors, warnings, `error_log()`. phpxe build errors with file, line and column. |
+| **`~/.cache/<id>/logs/php.log`** (a built app) | The same, for built apps. `php.log.1` is the one before. |
+| **The inspector** (F12 under `run`) | JavaScript errors, failed requests (Network tab), the page's HTML. |
+
+And `phpxe-desktop doctor [folder]` checks the usual suspects at once.
+
+## The app won't start
+
+**"… can't run with this PHP: it needs PHP >=8.3; … is 8.2.12" (or an extension)**
+The PHP found doesn't fit `php.version` / `php.extensions`. For `run` and system-mode apps, install the extension (`sudo apt install php8.3-sqlite3`) or add a PHP that has it (`phpxe-desktop runtime add …`). For bundled builds, the build itself refuses a runtime that doesn't fit: pack or fetch one that does.
+
+**"PHP didn't start: …"**
+PHP exited at once. The message includes the end of its log: usually a bad `php.ini` value in the manifest, or an extension that fails to load.
+
+**Nothing happens, or "no display"**
+There's no desktop session: over SSH, in a container, or `DISPLAY`/`WAYLAND_DISPLAY` isn't set. Run it from the desktop, or through a remote desktop.
+
+**"error while loading shared libraries: libwebkit2gtk-4.1.so.0"**
+WebKitGTK 4.1 is missing: `sudo apt install libwebkit2gtk-4.1-0`. (Ubuntu 20.04 and older don't have 4.1.)
+
+**"… is damaged (its app is cut short)"**
+The file was cut off when it was copied or downloaded. Get it again, and compare `sha256sum` with the one you published.
+
+**"Permission denied" when running the file**
+Downloads aren't executable: `chmod +x ./my-app`.
+
+**A second start does nothing**
+The app is single-instance and already running (maybe with its window minimized or on another workspace): the second start brings it forward. If it's stuck, `pkill -f my-app`, or set `"singleInstance": false` while you investigate.
+
+## The window is blank or wrong
+
+**A white window, nothing else**
+The first page failed. Look at PHP's log. Under `run`, press F12 and reload with F5 to see the request in the Network tab.
+
+**"This address only answers its app's own windows."**
+A request reached PHP without this run's token: you opened the app's address in a browser, or another program tried it. That's by design. To test in a browser, run the app with `php -S` ([The same app in a browser](chapter desktop-browser-too)).
+
+**CSS or JavaScript not loading (404)**
+Their files must be in `docroot` (`public/` by default) and linked from the root: `/app.css`, not `app.css` on deeper pages. Check `build.exclude` doesn't leave them out of a built app (`phpxe-desktop inspect`).
+
+**Changes don't show under `run`**
+Check the file is inside `dev.watch` and not matched by `dev.ignore`. If `dev.run` fails (the terminal says so), the window isn't reloaded: fix the error and save again.
+
+**Changes don't show in a built app**
+Did `build.before` compile the pages? A stale `build/` folder goes into the file as it is. Build again without `--skip-before`.
+
+**Pictures from the data folder don't show**
+The page can only load what the server serves: add a mount (`"mounts": {"/images": "{data}/images"}`).
+
+**`localStorage` was empty this time**
+The app's usual port was taken, so it ran on another one, and storage belongs to the address. Keep important data in PHP's data folder, or fix the port with `php.port`.
+
+## The desktop calls fail
+
+**DesktopException "This app isn't running in phpxe-desktop."**
+The code runs in a browser, a test or the CLI. Guard desktop calls with `Desktop::IsDesktop()`.
+
+**`window.phpxe` is undefined**
+Same: a browser, or a page that isn't the app's own (another site, or inside an `<iframe>`). Check `if (window.phpxe)` first.
+
+**"a page can open web addresses (http, https, mailto); files are opened from PHP"**
+Pages can't open files or folders. Do it from PHP with `Desktop::OpenExternal($path)`.
+
+**No notification appears**
+Notifications go through the desktop's notification service. `phpxe-desktop doctor` shows whether one answers (`ok notifications (…)`). With `!! notifications`, nothing on this desktop shows them: GNOME, KDE, Cinnamon, Xfce and the Raspberry Pi desktop all have one, while a bare window manager or a remote session may not (install `dunst`, for example). When there is one, check the system's notification settings for apps, and Do Not Disturb. In the page, `phpxe.notify()` rejects with the reason when the service refuses.
+
+On GNOME, apps built with phpxe-desktop 0.2.0 or older sent notifications that GNOME removed at once: it drops a windowed app's notifications when the connection that sent them closes, and those versions closed it right away. Rebuild with 0.2.1 or newer.
+
+**The window stops responding when a file dialog opens**
+That was a bug in phpxe-desktop 0.1.0: its file dialogs (`phpxe.dialog.open`/`save`, `Desktop::OpenFile`/`SaveFile`) waited for a second copy of GTK that never ran. Rebuild the app with 0.2.0 or newer (`phpxe-desktop update`, then `phpxe-desktop build`).
+
+**The clipboard is empty after the app closes**
+On X11 the clipboard belongs to the program that copied: when it quits, what it copied goes (unless a clipboard manager keeps it). This is how X11 works for every app.
+
+## Building
+
+**"There's no PHP to bundle …"**
+Add one: `phpxe-desktop runtime pack` (your PHP) or `runtime fetch 8.3` (static). Or build with `--mode system`.
+
+**The file is much bigger than expected**
+`phpxe-desktop inspect` it. A large *app* part usually means development packages in `vendor/` (`composer install --no-dev`) or files `build.exclude` should leave out. A large *PHP* part is a packed runtime with many extensions (a static one is smaller).
+
+**It runs here but not on another computer**
+A packed runtime needs a glibc at least as new as yours: build with a static runtime instead. An x86_64 build doesn't run on ARM (or the reverse).
+
+## Starting from clean
+
+```bash
+./my-app --uninstall --purge           # the install, its data and its cache
+rm -rf ~/.cache/<id> ~/.local/share/<id>
+rm -f ~/.cache/phpxe-desktop/probes.json   # PHP checks are redone
+```
+
+For `run`, the data and cache folders are the same as the built app's (they belong to the id).

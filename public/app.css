@@ -439,3 +439,66 @@ h3.sub:first-of-type { margin-top: 0; }
 
 /* endregion */
 .public-key { display: block; margin-top: 4px; overflow-wrap: anywhere; cursor: copy; }
+
+/* region assistant (assistant.js) */
+
+.ai-toggle {
+  position: fixed; right: 14px; bottom: calc(var(--dock, 0px) + 52px); z-index: 39; display: flex; gap: 6px; align-items: center;
+  padding: 6px 13px; border-radius: 999px; font-size: 12.5px; box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+  background: var(--raise); border: 1px solid var(--line); color: var(--text); cursor: pointer;
+}
+.ai-toggle:hover { border-color: #4b4f58; }
+.ai-drawer {
+  position: fixed; top: 0; right: 0; bottom: var(--dock, 0px); z-index: 41; width: min(440px, 92vw);
+  display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line);
+  box-shadow: -10px 0 30px rgb(0 0 0 / 30%);
+}
+/* The page makes room for it, so nothing hides under it. */
+html.ai-open .app, html.ai-open .ide { margin-right: min(440px, 92vw); }
+.ai-head { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--line); }
+.ai-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ai-status { margin: 0; padding: 8px 14px; background: #2b2618; color: var(--warn); border-bottom: 1px solid var(--line); }
+.ai-log { flex: 1; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: thin; }
+.ai-empty { color: var(--muted); font-size: 13px; }
+.ai-empty strong { color: var(--text); }
+.ai-turn { display: flex; flex-direction: column; gap: 8px; }
+.ai-you {
+  align-self: flex-end; max-width: 88%; background: #23384d; color: #e6f2ff; padding: 7px 11px;
+  border-radius: 12px 12px 3px 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.ai-msg { overflow-wrap: anywhere; }
+.ai-msg p { margin: 0 0 8px; }
+.ai-msg p:last-child { margin-bottom: 0; }
+.ai-msg pre, .ai-card pre { margin: 6px 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 320px; font-size: 12px; }
+.ai-error { color: var(--bad); }
+.ai-wait { color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.ai-dots { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1s infinite alternate; }
+.ai-looked { font-size: 12px; color: var(--muted); }
+.ai-looked ul { margin: 4px 0 0; padding-left: 18px; }
+.ai-looked summary, .ai-detail summary { cursor: pointer; }
+.ai-cmd { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.ai-mark { width: 14px; flex-shrink: 0; text-align: center; font-weight: 700; }
+.state-done > .ai-mark, .state-done .ai-card-head .ai-mark { color: var(--good); }
+.state-failed > .ai-mark, .state-failed .ai-card-head .ai-mark { color: var(--bad); }
+.state-doing > .ai-mark, .state-doing .ai-card-head .ai-mark { color: var(--accent); }
+.state-skipped { opacity: 0.6; }
+.ai-card { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; background: var(--raise); display: flex; flex-direction: column; gap: 6px; }
+.ai-card p { margin: 0; }
+.ai-card.state-done { border-color: #2f5a3a; }
+.ai-card.state-failed { border-color: #7d3530; }
+.ai-card-head { display: flex; gap: 6px; align-items: baseline; }
+.ai-card .buttons { margin-top: 2px; }
+.ai-detail { font-size: 12px; }
+.ai-diff span { display: block; white-space: pre; }
+.ai-diff .add { background: rgb(139 224 155 / 12%); color: #c6f2cf; }
+.ai-diff .del { background: rgb(255 133 119 / 12%); color: #ffc9c2; }
+.ai-diff .same { color: var(--muted); }
+.ai-diff .hunk { color: var(--accent); }
+.ai-all { justify-content: flex-end; }
+.ai-cost { margin: 0; text-align: right; }
+.ai-input { border-top: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.ai-input textarea { resize: vertical; min-height: 56px; max-height: 40vh; width: 100%; }
+.ai-input-bar { display: flex; gap: 8px; align-items: center; }
+.ai-input-bar .muted { flex: 1; }
+
+/* endregion */

@@ -1,0 +1,114 @@
+# Tutorial 1: starting the to-do app
+
+Plan the app, create it from the template, and tell the manifest what it needs.
+
+This tutorial builds a complete desktop app from nothing: a **to-do list**. Over five chapters you'll use everything an everyday app needs:
+
+1. **Starting** (this chapter): the plan, the folder, the manifest.
+2. [A database](chapter desktop-tutorial-database): SQLite in the app's data folder.
+3. [Pages, components and forms](chapter desktop-tutorial-pages): phpxe screens and a front controller.
+4. [Desktop features](chapter desktop-tutorial-desktop): a native dialog, saving to a file, a notification, the window title.
+5. [Shipping](chapter desktop-tutorial-ship): one file with PHP inside, installed in the menu.
+
+The finished app is in phpxe-desktop's repository as `examples/todo`, if you want to compare as you go.
+
+[picture: The finished to-do app]
+
+## The plan
+
+The app keeps a list of tasks. You can:
+
+- add a task;
+- tick it off (and un-tick it);
+- delete it, after a confirmation;
+- clear every done task at once;
+- export the list to a Markdown file you choose.
+
+The window title shows how many tasks are left: **To-do (3)**.
+
+Decisions, and why:
+
+| Choice | Why |
+|---|---|
+| **SQLite** for the tasks | One file, no server, part of PHP. Perfect for one person's data. |
+| **Forms that post**, not a JavaScript app | Everything works with plain HTML; JavaScript only adds the desktop touches. Less code, and the app also runs in a browser. |
+| **Post-redirect-get** | After every change the page redirects, so a reload never repeats it. |
+| **The data folder** for the database | Survives new versions, and it's where Linux apps keep their data. |
+
+## Make the app
+
+```bash
+phpxe-desktop new todo --name "To-do" --id com.yourname.todo
+cd todo
+```
+
+(`new` also runs `composer install`.) This tutorial builds the to-do app step by step from the plain template. To skip ahead and look at the finished one, `phpxe-desktop new todo-done --template todo` makes a copy of it.
+
+The template is a small notes app. Clear out what you won't use:
+
+```bash
+rm pages/about.html
+```
+
+## The manifest
+
+Open `phpxe-desktop.json`. Change four things:
+
+```json
+{
+    "id": "com.yourname.todo",
+    "name": "To-do",
+    "version": "0.1.0",
+    "description": "Your to-do list, on your computer.",
+    "docroot": "public",
+    "entry": "public/index.php",
+    "php": {
+        "version": ">=8.2",
+        "extensions": ["pdo_sqlite"]
+    },
+    "window": {
+        "width": 640,
+        "height": 720,
+        "minWidth": 420,
+        "minHeight": 400,
+        "icon": "icon.png",
+        "background": "#f6f4ef"
+    },
+    "build": {
+        "mode": "bundled",
+        "before": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"],
+        "exclude": ["*.md", "tests/", "pages/", "composer.lock"]
+    },
+    "dev": {
+        "watch": ["pages", "components", "src", "public"],
+        "run": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"]
+    },
+    "install": {
+        "prompt": false,
+        "categories": ["Office"]
+    }
+}
+```
+
+1. **`description`**: one line, shown in the menu and `--help`.
+2. **`php.extensions`**: `pdo_sqlite`. The app won't start without it, and a build refuses to bundle a PHP that lacks it, with a message that says so. Much better than a crash on the first query.
+3. **`window`**: a list is tall and narrow, so 640×720, and no narrower than 420.
+4. **`install.categories`**: where it goes in the applications menu. `Office` fits a to-do list (the categories are freedesktop.org's: `Office`, `Utility`, `Development`, `Graphics`, `Game` and so on).
+
+Also add `/storage/` to `.gitignore`. That's where the database goes when the app runs in a browser (chapter 2 explains).
+
+## Check it
+
+```bash
+phpxe-desktop doctor .
+```
+
+Every line should be `ok`, apart from "nothing to bundle yet", which chapter 5 sorts out. Then:
+
+```bash
+phpxe-desktop run
+```
+
+The template's page still shows. In the next chapter, the app gets its database.
+
+Next: [Tutorial 2: a database in the data folder](chapter desktop-tutorial-database).

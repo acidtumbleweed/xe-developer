@@ -1,0 +1,95 @@
+# PHP runtimes
+
+Static, packed and system PHPs: which one to use when, pack, fetch, import, the runtime config, and checking extensions.
+
+Every app runs on a PHP. A **bundled** app carries one inside; a **system** app uses one the computer has. This chapter explains the kinds of PHP, how to get and manage them, and how apps choose.
+
+## Three kinds
+
+| Kind | Where it comes from | Runs on | Best for |
+|---|---|---|---|
+| **Static** | `runtime fetch`, or built with static-php-cli | Every Linux of that processor type | Apps you hand to anyone |
+| **Packed** | `runtime pack`, from a PHP installed here | This distribution and newer ones | Your own computers, testing bundled builds |
+| **System** | Installed on the computer that runs the app | That computer | `--mode system` apps |
+
+### Static runtimes
+
+One self-contained `php` binary with its extensions compiled in, depending on nothing on the computer. Built by phpxe-desktop's **Static PHP** workflow with static-php-cli, and published in the repository's `runtimes` release:
+
+```bash
+phpxe-desktop runtime fetch 8.3
+```
+
+That downloads the one for your processor, checks its SHA-256, and stores it. Its extensions are a fixed set: bcmath, ctype, curl, dom, exif, fileinfo, filter, gd, iconv, intl, mbstring, opcache, openssl, pdo, pdo_sqlite, phar, session, simplexml, sodium, sqlite3, tokenizer, xml, xmlreader, xmlwriter, zip and zlib. Static runtimes come for PHP 8.3 and 8.4, once the Static PHP workflow has been run (Actions → Static PHP → Run workflow; the extension list is one of its inputs). If you need one it lacks, build your own static PHP and `runtime import` it.
+
+### Packed runtimes
+
+```bash
+phpxe-desktop runtime pack                    # the php on your PATH
+phpxe-desktop runtime pack /usr/bin/php8.4 --name php84
+```
+
+`pack` copies:
+
+1. the PHP binary;
+2. every extension its ini files load, **in the order PHP loads them** (some depend on others), with their ini settings;
+3. every shared library the binary and extensions need, except glibc's own (those must come from the computer).
+
+Debugging and profiling extensions (Xdebug and the like) are left out. A packed runtime is quick to make and has exactly your PHP's extensions, but it's tied to your glibc version: it runs on your distribution and newer ones, not older.
+
+### System runtimes
+
+Apps built with `--mode system` don't carry PHP. They look for one in the **runtime config**, set once per computer:
+
+```bash
+phpxe-desktop runtime add /usr/bin/php8.3                 # for you: ~/.config/phpxe-desktop/runtimes.json
+sudo phpxe-desktop runtime add /usr/bin/php8.3 --system   # for everyone: /etc/phpxe-desktop/runtimes.json
+phpxe-desktop runtime detect                              # add every PHP found in the usual places
+phpxe-desktop runtime default php8.3
+phpxe-desktop runtime remove php8.4
+```
+
+The file itself:
+
+```json
+{
+    "default": "php8.3",
+    "runtimes": {
+        "php8.3": { "php": "/usr/bin/php8.3" },
+        "php8.4": { "php": "/opt/php84/bin/php", "ini": "/opt/php84/php.ini", "args": ["-d", "memory_limit=1G"] }
+    }
+}
+```
+
+- The user's file is read over the system's, and the environment variable `PHPXE_RUNTIMES` (a path) replaces both.
+- With no config at all, `php` on the `PATH` is used.
+- `phpxe-desktop run` uses this too, which is how your app runs while you develop.
+
+## How an app chooses
+
+**System mode** and **`run`**: the default runtime if it fits the app's `php.version` and `php.extensions`; otherwise the newest one that fits; otherwise the app says what it needs and how to add it. Each PHP's version and extensions are checked once and remembered (until its binary changes), so starting stays quick.
+
+**Bundled mode**, at build time: `--runtime` or `build.runtime` (a stored name, a folder, a `.tar.gz` or a php binary), else the newest stored runtime that fits.
+
+## Managing them
+
+```bash
+phpxe-desktop runtime list
+```
+
+lists both sets: the **system runtimes** apps can use here, and the **runtimes to bundle** (in `~/.local/share/phpxe-desktop/runtimes/`), each with its version, kind, size and extensions.
+
+```bash
+phpxe-desktop runtime import php-8.3-static-linux-x86_64.tar.gz --name static83
+phpxe-desktop runtime remove static83
+```
+
+`import` takes a `.tar.gz` or a folder: a static build of your own, or a runtime someone gave you.
+
+## Which should I use?
+
+- **Giving the app to people you don't know**: static (`runtime fetch`).
+- **Your own computers, or a team on the same Ubuntu**: packed, or system mode if everyone has PHP.
+- **While developing**: nothing to choose: `run` uses your PHP.
+
+> **Tip:** Keep `php.extensions` honest. It's the list phpxe-desktop checks a runtime against, and the reason a user gets "needs pdo_sqlite" at build time instead of a crash later.

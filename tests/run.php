@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../vendor/autoload.php';
 
-use XeDeveloper\{Git, GitHub, Jobs, Marketplace, Plugins, Proc, Projects, Runtimes, Signing, Store, Terminals, Tool};
+use XeDeveloper\{AiError, Assistant, Git, GitHub, Jobs, Marketplace, Plugins, Proc, Projects, Runtimes, Signing, Store, Terminals, Tool};
 
 $tmp = sys_get_temp_dir() . '/xd-tests-' . bin2hex(random_bytes(4));
 mkdir("$tmp/home", 0777, true);
@@ -546,6 +546,195 @@ test('fetch-php.php turns a php in a tarball into a runtime folder', function ()
 });
 
 // endregion
+
+// region assistant
+
+/** xe-agent stand-in: answers in order, remembers what it was asked. */
+final class FakeAgent
+{
+    public array $asked = [];
+
+    public function __construct(public array $answers, public string $status = 'allowed')
+    {
+    }
+
+    public function Status(): string
+    {
+        return $this->status;
+    }
+
+    public function Check(): array
+    {
+        return ['status' => $this->status];
+    }
+
+    public function Ask(string $task, string|array $prompt, array $opts = []): array
+    {
+        $this->asked[] = ['task' => $task, 'messages' => $prompt, 'opts' => $opts];
+        $a = array_shift($this->answers) ?? ['reply' => 'Nothing more.', 'actions' => []];
+        return isset($a['stop']) ? $a : ['text' => json_encode($a), 'data' => $a, 'stop' => 'end', 'effort' => 'high', 'agent' => 'Test agent', 'cost_usd' => 0.01];
+    }
+}
+
+/** An action with every field (the format requires them all), $f over the blanks. */
+function act(array $f): array
+{
+    return $f + ['project' => '', 'path' => '', 'content' => '', 'query' => '', 'name' => '', 'template' => '', 'folder' => '', 'app_id' => '',
+        'message' => '', 'files' => [], 'reason' => ''];
+}
+
+/** Two apps in a temp folder, in a Store: Notes (a Git repository) and Clock. */
+function assistant_world(string $tmp, ?FakeAgent $agent = null): array
+{
+    $base = "$tmp/ai-" . bin2hex(random_bytes(3));
+    foreach (['notes' => 'Notes', 'clock' => 'Clock'] as $dir => $name)
+    {
+        mkdir("$base/$dir/components", 0777, true);
+        mkdir("$base/$dir/pages", 0777, true);
+        file_put_contents("$base/$dir/phpxe-desktop.json", json_encode(['id' => "com.example.$dir", 'name' => $name, 'version' => '1.0.0']));
+        file_put_contents("$base/$dir/composer.json", '{}');
+        file_put_contents("$base/$dir/components/layout.html", "<!DOCTYPE html>\n<title>{title}</title>\n<children />\n");
+        file_put_contents("$base/$dir/pages/index.html", "<layout title=\"Home\">\n    <h1>Hello</h1>\n</layout>\n");
+    }
+    Git::Init("$base/notes");
+    Git::SetIdentity("$base/notes", 'Sam Writer', 'sam@example.com');
+    Git::Commit("$base/notes", 'First', null);
+    $store = new Store("$base/store.sqlite");
+    $store->AddProject("$base/notes");
+    $store->AddProject("$base/clock");
+    $store->Set('new_parent', "$base/new");
+    $jobs = new Jobs("$base/jobs");
+    return [new Assistant(fn() => $agent, $store, $jobs), $base, $store];
+}
+
+test('Assistant: typed commands are understood without the AI, by app name or the current app', function () use ($tmp) {
+    [$a, $base] = assistant_world($tmp);
+    $notes = "$base/notes";
+    $r = $a->Command('run', $notes);
+    same('run_app', $r['commands'][0]['type']);
+    same($notes, $r['commands'][0]['project']);
+    same("$base/clock", $a->Command('Run the clock app', $notes)['commands'][0]['project'], 'by name');
+    same("$base/clock", $a->Command('build clock', null)['commands'][0]['project']);
+    same('stop_app', $a->Command('stop', $notes)['commands'][0]['type']);
+    same('', $a->Command('stop', $notes)['commands'][0]['job'], 'nothing running');
+    same('git_push', $a->Command('push', $notes)['proposals'][0]['type'], 'a push waits to be applied');
+    same('fetch', $a->Command('fetch', $notes)['commands'][0]['type']);
+    same(null, $a->Command('pull', "$base/clock"), 'clock isn\'t a Git repository');
+    $c = $a->Command('commit Fix the header', $notes)['proposals'][0];
+    same(['git_commit', 'Fix the header', []], [$c['type'], $c['message'], $c['files']]);
+    same('components/layout.html', $a->Command('open layout', $notes)['commands'][0]['path'], 'a file by its name');
+    same('', $a->Command('open clock', $notes)['commands'][0]['path'], 'an app');
+    same(null, $a->Command('run', null), 'no current app');
+    same(null, $a->Command('make me a card component for notes', $notes), 'a question');
+    same(null, $a->Command('run nonsense', $notes), 'an unknown app');
+});
+
+test('Assistant: actions are checked: paths stay inside, files must exist, writes must change something', function () use ($tmp) {
+    [$a, $base] = assistant_world($tmp);
+    $notes = "$base/notes";
+    same(null, $a->Clean(act(['type' => 'read_file', 'path' => '../clock/pages/index.html']), $notes));
+    same(null, $a->Clean(act(['type' => 'read_file', 'path' => 'vendor/autoload.php']), $notes));
+    same(null, $a->Clean(act(['type' => 'read_file', 'path' => 'nope.html']), $notes));
+    same(null, $a->Clean(act(['type' => 'write_file', 'path' => '/etc/passwd', 'content' => 'x']), $notes));
+    same(null, $a->Clean(act(['type' => 'write_file', 'path' => 'pages/index.html', 'content' => file_get_contents("$notes/pages/index.html")]), $notes), 'no change');
+    same(null, $a->Clean(act(['type' => 'write_file', 'path' => 'icon.png', 'content' => 'x']), $notes), 'not a text file');
+    same(null, $a->Clean(act(['type' => 'delete_file', 'path' => 'phpxe-desktop.json']), $notes));
+    same(null, $a->Clean(act(['type' => 'shell', 'query' => 'rm -rf /']), $notes), 'unknown types');
+    same(null, $a->Clean(act(['type' => 'git_branch', 'name' => 'bad..name']), $notes));
+    same(null, $a->Clean(act(['type' => 'git_commit', 'message' => '']), $notes));
+    $w = $a->Clean(act(['type' => 'write_file', 'project' => 'Clock', 'path' => 'components/card.html', 'content' => "<div class=\"card\"><children /></div>\n"]), $notes);
+    same(["$base/clock", false, 'Create components/card.html in Clock'], [$w['project'], $w['exists'], $w['summary']]);
+    $n = $a->Clean(act(['type' => 'new_project', 'name' => 'Groceries List', 'template' => 'todo']), $notes);
+    same(["$base/new/groceries-list", 'com.example.grocerieslist', 'todo'], [$n['folder'], $n['app_id'], $n['template']]);
+    same(null, $a->Clean(act(['type' => 'new_project', 'name' => 'Notes', 'folder' => $notes]), $notes), 'the folder exists');
+    same('hello', $a->Clean(act(['type' => 'new_project', 'name' => 'X', 'template' => 'nope']), null)['template']);
+});
+
+test('Assistant: look-ups run here and go back to the agent; changes and commands come back to the page', function () use ($tmp) {
+    $agent = new FakeAgent([
+        ['reply' => 'Let me look.', 'actions' => [
+            act(['type' => 'read_file', 'path' => 'pages/index.html']),
+            act(['type' => 'search_code', 'query' => 'children']),
+            act(['type' => 'list_components']),
+            act(['type' => 'git_status']),
+            act(['type' => 'docs', 'name' => 'phpxe', 'query' => 'named slots']),
+        ]],
+        ['reply' => 'A card component, used on the home page.', 'actions' => [
+            act(['type' => 'write_file', 'path' => 'components/card.html', 'content' => "<div class=\"card\"><children /></div>\n", 'reason' => 'Reusable']),
+            act(['type' => 'write_file', 'path' => 'pages/index.html', 'content' => "<layout title=\"Home\">\n    <card>Hello</card>\n</layout>\n"]),
+            act(['type' => 'run_app']),
+            act(['type' => 'read_file', 'path' => 'nope.html']),
+        ]],
+    ]);
+    [$a, $base] = assistant_world($tmp, $agent);
+    $notes = "$base/notes";
+    $r = $a->Ask('Make a card component and use it on the home page', [['ask' => 'hi', 'reply' => 'Hello!']], $notes, 'pages/index.html', 'editor');
+    same('A card component, used on the home page.', $r['reply']);
+    same(['write_file', 'write_file'], array_column($r['proposals'], 'type'));
+    same([true, false], [$r['proposals'][1]['exists'], $r['proposals'][0]['exists']]);
+    same(['run_app'], array_column($r['commands'], 'type'));
+    same(5, count($r['looked']));
+    same(0.02, $r['cost_usd']);
+    same(2, count($agent->asked));
+    $first = $agent->asked[0];
+    same('dev-assistant', $first['task']);
+    same(true, $first['opts']['cache'], 'the long instructions are cached');
+    same(Assistant::System(), $first['opts']['system']);
+    same(['user', 'assistant', 'user'], array_column($first['messages'], 'role'), 'history first');
+    $context = $first['messages'][2]['content'];
+    check(str_contains($context, '"open_file":{"path":"pages/index.html"'), 'the open file goes along');
+    check(str_contains($context, '"components":["layout = components/layout.html"]'), 'the components');
+    check(str_contains($context, '"branch":"main"'), 'Git');
+    $results = $agent->asked[1]['messages'][4]['content'];
+    check(str_contains($results, '<layout title=\"Home\">'), 'the file it read');
+    check(str_contains($results, 'components/layout.html:3: <children />'), 'the search');
+    check(str_contains($results, 'Named slots'), 'the docs section');
+});
+
+test('Assistant: the agent knows phpxe and phpxe-desktop: the foundation and both READMEs, the same bytes every time', function () {
+    $s = Assistant::System();
+    check(str_contains($s, 'YOUR FOUNDATION') && str_contains($s, '# How phpxe and phpxe-desktop apps are made'), 'the foundation');
+    check(str_contains($s, 'THE phpxe README') && str_contains($s, '## Components by example'), 'phpxe\'s README');
+    check(str_contains($s, 'THE phpxe-desktop README') && str_contains($s, '## The OS from JavaScript'), 'phpxe-desktop\'s README');
+    same($s, Assistant::System());
+    check(!preg_match('/20\d\d-\d\d-\d\d/', substr($s, 0, 8000)), 'no dates in the rules');
+    $index = Assistant::Index();
+    check(count($index['phpxe']['chapters']) >= 30 && count($index['phpxe-desktop']['chapters']) >= 25, 'both guides');
+    foreach ($index as $name => $lib)
+        foreach ($lib['chapters'] as $c)
+            check(is_file(Assistant::KNOWLEDGE . "/$name/{$c['slug']}.txt"), "$name/{$c['slug']}");
+});
+
+test('Assistant: the docs look-up lists chapters, reads one, finds sections, and reads the app\'s own notes', function () use ($tmp) {
+    [$a, $base] = assistant_world($tmp);
+    $list = $a->Docs('phpxe-desktop', '');
+    check(str_starts_with($list['chapters'][0], 'what-is-phpxe-desktop: '), 'chapters');
+    check(str_starts_with($a->Docs('phpxe', '', 'phpxe-template-components'), '# '), 'a whole chapter');
+    check(isset($a->Docs('phpxe', '', 'nope')['error']));
+    check(str_contains($a->Docs('phpxe-desktop', 'protect pack phar'), 'realpath()'), 'search');
+    file_put_contents("$base/notes/CLAUDE.md", "# Notes\n\n## Style\n\nTabs, never spaces.\n");
+    $docs = $a->Clean(act(['type' => 'docs', 'name' => 'app']), "$base/notes");
+    check(str_contains($a->Read($docs), 'Tabs, never spaces.'));
+});
+
+test('Assistant: xe-agent missing, waiting or refusing: clear messages; a cut-short answer says so', function () use ($tmp) {
+    [$a] = assistant_world($tmp, null);
+    same(false, $a->State()['running']);
+    throws(fn() => $a->Ask('hello'), 'xe-agent');
+    [$a] = assistant_world($tmp, new FakeAgent([], 'pending'));
+    same('pending', $a->State()['status']);
+    [$a, $base] = assistant_world($tmp, new FakeAgent([['stop' => 'max_tokens', 'data' => null]]));
+    try
+    {
+        $a->Ask('Write everything', [], "$base/notes");
+        throw new RuntimeException('it should have refused');
+    }
+    catch (AiError $e)
+    {
+        check(str_contains($e->getMessage(), 'cut short'));
+    }
+    throws(fn() => $a->Ask('   '), 'Say what');
+});
 
 echo "\n$passed passed" . ($failed ? ', ' . count($failed) . ' failed: ' . implode(', ', $failed) : '') . "\n";
 exit($failed ? 1 : 0);

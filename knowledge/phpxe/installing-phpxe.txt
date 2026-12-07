@@ -1,0 +1,97 @@
+# Installing phpxe
+
+PHP 8.2, Composer and one repository: adding phpxe to a project, keeping the compiler off production, and trying the examples.
+
+phpxe needs **PHP 8.2 or newer** and **Composer**. Nothing else: no extensions beyond what PHP ships with (the `.pxe` format uses zlib's `gzencode`, which nearly every PHP build includes).
+
+## Check what you have
+
+```bash
+php -v
+composer --version
+```
+
+`php -v` must say 8.2 or later. On Ubuntu 24.04 and Debian 12 the system PHP is new enough (8.3 and 8.2). Ubuntu 22.04 ships 8.1, which is too old: install a newer PHP from the `ondrej/php` PPA first.
+
+## Add phpxe to a project
+
+Until the libraries are published on Packagist, install phpxe straight from its repository. In your project's `composer.json`:
+
+```json
+{
+    "repositories": [{ "type": "vcs", "url": "https://github.com/acidtumbleweed/phpxe" }],
+    "require": { "acidtumbleweed/phpxe": "dev-main" },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
+```
+
+Then:
+
+```bash
+composer install
+```
+
+The `acidtumbleweed/phpxe` package contains all three libraries (assembly, parser and compiler) and the `phpxe` command, which Composer links as `vendor/bin/phpxe`.
+
+> The repository is private for now. Composer asks for a GitHub token the first time; one with read access to the repository is enough. Or log in with the GitHub CLI (`gh auth login`) first.
+
+## Development and production
+
+phpxe is designed so the compiler never has to run on your server. Once the libraries are published separately, the intended setup is:
+
+```json
+{
+    "require": { "acidtumbleweed/phpxe-assembly": "^0.1" },
+    "require-dev": { "acidtumbleweed/phpxe-compiler": "^0.1" }
+}
+```
+
+You build on your own machine (or in CI), then deploy with:
+
+```bash
+composer install --no-dev --optimize-autoloader
+```
+
+Production gets only the runtime. The compiler, the parser and any plugins are left behind, and compiled pages reference only runtime classes, so nothing goes missing. [Deploying a phpxe site](chapter phpxe-deploying-a-site) covers the rest.
+
+Some applications do need to compile on the server: a CMS whose owners edit templates in the browser, for example. Then require the compiler normally. xepress does exactly that.
+
+## Plugins
+
+Plugins are Composer packages too. The Bulma plugin, for instance:
+
+```bash
+composer require --dev acidtumbleweed/phpxe-bulma
+```
+
+Install them as **dev** dependencies: building copies what they need at runtime into your `build/` folder. [Using plugins](chapter phpxe-using-plugins) explains why that works.
+
+## Try the examples
+
+The repository has three examples, each with its own `composer.json`:
+
+| Folder | What it shows |
+|---|---|
+| `examples/site` | The smallest useful setup: build locally, deploy only the runtime. |
+| `examples/blog` | A complete blog built from components: layout, nav, posts, tags, pagination, search. |
+| `examples/bulma` | A site built from the Bulma plugin's components. |
+
+```bash
+cd examples/blog
+composer install
+composer build
+composer serve
+```
+
+Then open http://localhost:8000. [The example blog](chapter phpxe-the-example-blog) walks through how it's made.
+
+## Working on phpxe itself
+
+```bash
+composer install
+composer test                      # the suite against the interpreter
+PHPXE_NATIVE=1 composer test       # the same suite against generated PHP code
+```
+
+Next: [Your first phpxe page](chapter your-first-phpxe-page).

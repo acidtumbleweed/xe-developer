@@ -1,0 +1,114 @@
+# Your first app in ten minutes
+
+new, run, change a page and watch it reload, then build it into one file and install it in your applications menu.
+
+In this chapter you make an app, run it, change it while it runs, and build it into a single file you can hand to someone. You need the setup from [Setting up your computer](chapter desktop-setting-up).
+
+## 1. Make it
+
+```bash
+phpxe-desktop new notes --name "Notes" --id com.yourname.notes
+```
+
+`new` copies the built-in template (a small, working phpxe app) into a new folder called `notes`:
+
+- `--name` is what people see: the window title, the menu entry, and the file's name (`dist/notes`).
+- `--id` is the app's permanent identity, in reverse-DNS form. It names the app's data folder, so **choose it once and never change it**: a new id is a different app, with none of the old one's data.
+
+Both are optional. Without them, the name comes from the folder (`Notes`) and the id is `com.example.notes`.
+
+The folder may already exist if it's empty (a fresh `git clone` of an empty repository counts). `phpxe-desktop new .` makes the app in the folder you're in.
+
+There are two templates. `--template hello` (the default) is this small app with a page per feature. `--template todo` is the [tutorial's](chapter desktop-tutorial-start) finished to-do list, with a database, forms, dialogs and a file export, if you'd rather start from something fuller.
+
+## 2. Its PHP packages
+
+`new` finishes by running `composer install` in the new folder, which brings in **phpxe** (the template compiler) and **phpxe-desktop's PHP library** (`Phpxe\Desktop\Desktop`) under `vendor/`. If Composer isn't installed, or you passed `--no-install`, do it yourself:
+
+```bash
+cd notes
+composer install
+```
+
+> **Note:** Both packages come from GitHub repositories listed in `composer.json`. If they're private, Composer asks for a GitHub token the first time. `gh auth token` prints yours, and `composer config --global github-oauth.github.com "$(gh auth token)"` saves it for Composer.
+
+## 3. Run it
+
+```bash
+phpxe-desktop run
+```
+
+What happens:
+
+1. `run` reads `phpxe-desktop.json` and finds a PHP on this computer that fits the app.
+2. It runs the manifest's `dev.run` commands. In the template that's the phpxe build: `pages/*.html` are compiled into `build/`.
+3. It starts PHP's server and opens the window. The terminal shows PHP's log: requests, warnings, your `error_log()` lines.
+
+You should see **Notes**: a text box you can save, and buttons that show a notification, open a second window, copy text and open the file picker.
+
+## 4. Change it while it runs
+
+Leave the window open, and edit `pages/index.html` in your editor. Change the heading:
+
+```html
+<h1>My notes</h1>
+```
+
+Save. In about half a second the terminal says `Changed: reloading`, the pages are compiled again, and the window reloads with your change. That's the working loop: edit, save, look.
+
+While `run` is going:
+
+| Key | Does |
+|---|---|
+| **F5** | Reload the window. |
+| **F12** | Open the web inspector: elements, console, network, storage. Exactly like a browser's. |
+
+> **Tip:** Errors show up in two places. PHP errors are in the terminal. JavaScript errors are in the inspector's console. Keep both in view while you work.
+
+## 5. Build it
+
+Close the window (or press Ctrl+C in the terminal), then:
+
+```bash
+phpxe-desktop build
+```
+
+You get **`dist/notes`**: one executable file holding the launcher, your app and (in the template's `bundled` mode) a PHP of its own.
+
+The first time, `build` may stop and say there's no PHP to bundle. Add one, then build again:
+
+```bash
+phpxe-desktop runtime pack
+phpxe-desktop build
+```
+
+`runtime pack` copies the PHP you develop with, its extensions and the libraries they need, ready to put inside apps. [PHP runtimes](chapter desktop-runtimes) explains the other kinds.
+
+## 6. Run the file
+
+```bash
+./dist/notes
+```
+
+It runs exactly like `run` did, without the terminal log and the dev keys. The first start takes a moment longer while it unpacks itself into `~/.cache/com.yourname.notes/`. Later starts are quick.
+
+Its notes are saved in `~/.local/share/com.yourname.notes/`. That's the app's **data folder**: it lasts across versions, and `./dist/notes --where` prints where it is.
+
+## 7. Install it
+
+```bash
+./dist/notes --install
+```
+
+Now Notes is in your applications menu, with its icon, and `notes` works from any terminal. To take it away again:
+
+```bash
+notes --uninstall
+```
+
+That removes exactly what `--install` added. The data stays unless you add `--purge`.
+
+## What next
+
+- See what's in the folder you just made: [What's in an app's folder](chapter desktop-app-folder).
+- Build something real, step by step: the [tutorial](chapter desktop-tutorial-start).

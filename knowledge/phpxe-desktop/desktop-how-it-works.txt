@@ -1,0 +1,81 @@
+# How it works inside
+
+The single file, unpacking, PHP's server, the router, the token, the bridge and the control socket: and why each piece is there.
+
+This chapter takes phpxe-desktop apart: what's in the file, what happens when it starts, and why each piece is designed the way it is. You don't need it to build apps, but it helps when something behaves unexpectedly.
+
+## The file
+
+```
+[ launcher ][ zip: app/… + runtime/… ][ zip length: 8 bytes ][ SHA-256: 32 bytes ][ "PHPXEAP1" ]
+```
+
+- **The launcher** is the `phpxe-desktop` program itself: about 3 MB of Rust, built with tao (windows) and wry (the webview).
+- **The zip** holds `app/` (your folder) and, in bundled mode, `runtime/` (a PHP).
+- **The trailer**, the last 48 bytes, says how long the zip is, its hash, and a magic marker.
+
+When the program starts, it looks at the end of its own file. With a trailer, it **is** that app. Without one, it's the `phpxe-desktop` tool. That's why the tool and every app are the same program, and building needs no compiler.
+
+## Starting
+
+1. **Unpack once.** The zip is unpacked into `~/.cache/<id>/versions/<first 16 hex of the hash>/`, through a temporary folder, then marked complete. Next time that folder is found and used directly. Entries are unpacked by clean relative paths only (no `..`, no absolute paths), keeping executable bits.
+2. **Single instance.** It tries the app's control socket. If a copy is already running, it hands over its arguments and exits.
+3. **PHP.** The bundled one (`runtime/`), or the computer's (the runtime config). The app's requirements are checked against it.
+4. **The server.** `php -S 127.0.0.1:<port> -t <docroot> router.php` with the app's environment, in its own process group, set to stop if the launcher dies (`PR_SET_PDEATHSIG`). It waits until the port answers.
+5. **The window** opens on the start page, with this run's token in the address.
+
+## The port
+
+Each app gets a port from its id (a hash of it, between 20000 and 49999; another one for `run`). The same port every run means the webview's `localStorage`, IndexedDB and cookies, which belong to an address, last between runs. If something else has the port, a free one is used for that run. `php.port` fixes it yourself.
+
+## The router and the token
+
+Every request goes through `router.php` (written to `~/.cache/<id>/run/`) before your code:
+
+1. **Host check.** The `Host` header must be exactly `127.0.0.1:<port>`. A web page elsewhere can't use a DNS trick to make the browser send requests to your app under another name.
+2. **The token.** Each run makes a random 192-bit token. The first page's address carries it (`?__phpxe=…`); the router turns it into an **HttpOnly, SameSite=Strict cookie** and redirects to the same address without it. Every later request needs that cookie; without it the answer is **403**. Another program on the computer, or a web page in the user's browser, can find the port but gets nowhere.
+3. **Mounts** (`mounts` in the manifest) are served as files, only from inside the mounted folder: real paths are checked, so `..` and links that lead out are refused.
+4. **Public files**: anything under the docroot that exists, except PHP files, which are never served as text.
+5. **Everything else** goes to your entry, with `SCRIPT_FILENAME`, `SCRIPT_NAME` and the working folder set as a web server would.
+
+It also loads the `Desktop` class first, so every app has it.
+
+PHP answers several requests at once: `PHP_CLI_SERVER_WORKERS` is set from `php.workers` (4 by default).
+
+## The bridge: pages ↔ launcher
+
+Each window gets a small script (`bridge.js`) injected into **the app's own pages only**: it checks the page's origin and never runs for another site, or in a frame. It defines `window.phpxe`, a frozen object, so pages can't swap its functions.
+
+A call becomes a JSON message to the launcher (`{id, cmd, args}`) through the webview's IPC channel. The launcher runs the command and answers by calling a function in the page, which resolves the promise. Events from the launcher arrive the same way, as DOM events named `phpxe:<name>`.
+
+The bridge also gives the window an app's manners: links to other sites go to the browser, the browser's right-click menu is off, F5/F12 work while developing.
+
+## The control socket: PHP ↔ launcher
+
+PHP can't use the webview's IPC: it's a different process. Instead the launcher listens on a **Unix socket**:
+
+- in `$XDG_RUNTIME_DIR/phpxe-desktop/` (a private, per-user folder that's cleared at logout), or else a folder of the user's own in `/tmp`;
+- the folder is `0700` and the socket `0600`: other users on the computer can't open it;
+- the name is a short hash of the app's id (socket paths are limited to about 100 bytes).
+
+`Desktop::Call()` connects, sends one JSON line (`{"token": …, "cmd": …, "args": …}`) and reads one line back. The token must match this run's. The only command accepted without one is `app.activate`, which a second start uses to hand over.
+
+PHP's calls are **trusted**: PHP can already do anything the user can. Page calls are not, and the difference is enforced in one place (opening files, for instance, is PHP-only).
+
+## Stopping
+
+Closing the last window ends the event loop. The launcher stops PHP's whole process group (SIGTERM, then SIGKILL after 1.5 s) and removes the socket. If the launcher is killed outright, the kernel stops PHP anyway (`PR_SET_PDEATHSIG`). No PHP is left running behind a closed app.
+
+## Logs
+
+In a built app, PHP's output goes to `~/.cache/<id>/logs/php.log`. Over 2 MB it's renamed `php.log.1` and a new one starts. Under `run` it goes to your terminal.
+
+## Why these choices
+
+| Choice | Instead of | Because |
+|---|---|---|
+| The OS webview | Shipping Chromium | Apps stay small (3 MB launcher), and get the system's security updates. |
+| PHP's built-in server + token | A custom protocol (`app://`) | Every PHP app works unchanged: forms, redirects, cookies, sessions, uploads. |
+| One program for tool and apps | A separate runtime | No compiler needed to build; the tool you test with is exactly what users run. |
+| Unpacking to the cache | Serving from inside the zip | PHP needs real files to include. (Serving straight from the archive is being looked at: [What's next](chapter desktop-whats-next).) |
+| A Unix socket for PHP | HTTP back to the launcher | Private to the user by file permissions, no port to guard, and a dialog can wait as long as it likes. |

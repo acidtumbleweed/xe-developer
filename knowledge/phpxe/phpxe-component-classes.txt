@@ -1,0 +1,186 @@
+# Component classes
+
+Logic in PHP behind a component: Process(), reading attributes, consumed attributes, services, and templates carried by the class.
+
+A template component can arrange values but can't compute them. When a component needs logic (formatting a date, hashing an email for an avatar, looking something up, deciding not to render at all), give it a **PHP class**. The class runs first; whatever it sets becomes variables in the component's template.
+
+## A component with a class
+
+```php
+<?php
+namespace App\Components;
+
+use Acidtumbleweed\Phpxe\Assembly\Component\Component;
+use Acidtumbleweed\Phpxe\Assembly\Component\IComponentAttributes;
+use Acidtumbleweed\Phpxe\Assembly\Context;
+
+class Avatar extends Component
+{
+    public function Process(Context $ctx, IComponentAttributes $attributes): bool
+    {
+        $email = $attributes->GetAttribute($ctx, 'email');
+        if ($email === null)
+            return false;                                    // render nothing at all
+
+        $ctx->Set('url', 'https://gravatar.com/avatar/' . md5(strtolower(trim((string)$email))));
+        return true;
+    }
+}
+```
+
+`components/user-avatar.html`:
+
+```html
+<img class="avatar" src="{url}" alt="{name}">
+```
+
+`phpxe.json` pairs them:
+
+```json
+{
+    "components": {
+        "user-avatar": { "class": "App\\Components\\Avatar", "template": "components/user-avatar.html" }
+    }
+}
+```
+
+```html
+<user-avatar name="Ann" email="ann@example.com" />
+<user-avatar name="Nobody" />
+```
+
+```html
+<img class="avatar" src="https://gravatar.com/avatar/257c57037d384ae37ea27a07e8a01665" alt="Ann">
+```
+
+The second avatar rendered nothing, because `Process()` returned `false`.
+
+The class must be autoloadable both when you build and when the site runs (put it in your Composer `autoload` section). A class can also carry its own template instead of naming a file; see the end of this chapter. Without either, the build stops:
+
+```
+Component 'user-avatar': class 'App\Components\Avatar' has no template. Implement ICompilerComponent, add #[Template('file.html')] or set "template" in the configuration.
+```
+
+## Process()
+
+```php
+public function Process(Context $ctx, IComponentAttributes $attributes): bool
+```
+
+- Return `true` to render the template, `false` to render nothing (not even the children).
+- `$ctx->Set($name, $value)` sets a variable **for this component only**, like an attribute. It doesn't change the page's globals.
+- Read the component's own inputs through `$attributes` (below). A global is read with `$ctx->Globals()->GetVariable('user')`, which returns an `IVariable` or `null`.
+
+## Reading attributes
+
+`$attributes` gives you what the caller wrote:
+
+| Method | Returns |
+|---|---|
+| `GetAttribute($ctx, 'name')` | the value as an `IVariable`, or `null` if the caller didn't give it |
+| `HasAttribute('name')` | whether the caller wrote it (even a bare `<x-a open />`) |
+| `AttributeNames()` | the names, in the caller's order |
+
+An `IVariable` has `GetValue()` (the PHP value: int, float, bool, string, array, object or null) and `IsTruthy()`, and casts to the printed string with `(string)`. Values keep their types: `start="3"` gives an int, `start="{s}"` whatever `s` holds.
+
+```php
+$size = $attributes->GetAttribute($ctx, 'size');
+$px = $size === null ? 32 : (int)$size->GetValue();
+```
+
+## Consumed attributes
+
+If the class uses an attribute itself and the template passes the rest through with `{...rest}`, the attribute would be written onto the element too. Declare it consumed:
+
+```php
+use Acidtumbleweed\Phpxe\Assembly\Component\IConsumesAttributes;
+
+class Avatar extends Component implements IConsumesAttributes
+{
+    public static function ConsumedAttributes(): array { return ['email', 'size']; }
+    // ...
+}
+```
+
+Now `<img class="avatar" src="{url}" {...rest}>` never repeats `email` or `size`.
+
+## One instance per request
+
+phpxe makes **one instance of each component class per context** and calls `Process()` on it every time the component is used. Properties keep their values between uses in the same render, which you can use (a counter, a cache of lookups) and must not trip over (reset what should be per-use at the start of `Process()`). Nothing carries over to the next request.
+
+```php
+class Footnote extends Component
+{
+    private int $number = 0;
+
+    public function Process(Context $ctx, IComponentAttributes $attributes): bool
+    {
+        $ctx->Set('number', ++$this->number);             // 1, 2, 3… within one page
+        return true;
+    }
+}
+```
+
+## Services: reaching your application
+
+A component class often needs something from your app: a repository, a translator, a price formatter. phpxe's answer is **services**: named classes, created on first use (with no constructor arguments) and shared by every component in the process.
+
+```php
+use Acidtumbleweed\Phpxe\Assembly\Services;
+
+Services::Register(['posts' => \App\Services\Posts::class]);
+```
+
+```php
+public function Process(Context $ctx, IComponentAttributes $attributes): bool
+{
+    $ctx->Set('recent', $ctx->Service('posts')->Recent(5));
+    return true;
+}
+```
+
+Register services in your front controller before rendering, or list them in `phpxe.json` under `services` (`{"posts": "App\\Services\\Posts"}`) and the build registers them for you in `build/runtime.php`, which the loader loads automatically. Asking for a service nobody registered stops the render:
+
+```
+Unknown service 'posts'. Is the plugin that provides it installed and the site rebuilt?
+```
+
+Because a service is built without arguments, it fetches what it needs itself (from your app's container, a static config, and so on). Plugins bundle services the same way; the Bulma plugin's pagination uses one. See [Writing a plugin](chapter phpxe-writing-a-plugin).
+
+## The template inside the class
+
+Instead of a separate `.html` file, a class can carry its template, in two ways.
+
+**An attribute naming a file**, relative to the class file:
+
+```php
+use Acidtumbleweed\Phpxe\Compiler\Component\Template;
+
+#[Template('stamp.html')]
+class Stamp extends Component { /* ... */ }
+```
+
+**A compiler-side class** with the template as a string. phpxe keeps the runtime and compile-time halves apart: the runtime class does the work, and a class extending it implements the compiler's `ICompilerComponent` to provide the template:
+
+```php
+use Acidtumbleweed\Phpxe\Compiler\Component\ICompilerComponent;
+
+final class FootnoteCompiler extends Footnote implements ICompilerComponent
+{
+    public static function Template(): string { return '<sup id="fn-{number}">{number}</sup>'; }
+}
+```
+
+```json
+{ "components": { "x-footnote": "App\\Components\\FootnoteCompiler" } }
+```
+
+The compiled assembly references only the nearest class that isn't a compiler class (`Footnote` here), so `FootnoteCompiler`, like the whole compiler, never has to be deployed.
+
+## When to use a class
+
+- **Use a template alone** when the component only arranges what it's given. Most components are like this.
+- **Use a class** for computed values, lookups, deciding whether to render, or counting.
+- **Prepare data in PHP before rendering** when the logic is about the page rather than the component (which posts to show, the page title). Front controllers are for that.
+
+Next part: [Compiling in memory](chapter phpxe-compiling-in-memory).

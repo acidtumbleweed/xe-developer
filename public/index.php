@@ -16,6 +16,8 @@
 use Acidtumbleweed\Phpxe\Assembly\AssemblyLoader;
 use Acidtumbleweed\Phpxe\Assembly\Pipeline\Import\PhpImporter;
 use Phpxe\Desktop\Desktop;
+use XeDeveloper\AiError;
+use XeDeveloper\Assistant;
 use XeDeveloper\ConflictException;
 use XeDeveloper\Git;
 use XeDeveloper\Marketplace;
@@ -685,6 +687,36 @@ try
             'identity' => (Git::SetIdentity($root, (string)($b['name'] ?? ''), (string)($b['email'] ?? '')) ?? 'Saved for all your repositories.'),
         };
         json_out(['ok' => true, 'message' => $message]);
+    }
+
+    // endregion
+
+    // region assistant
+
+    // xe-agent's state, for the drawer.
+    if ($method === 'GET' && $path === '/api/assistant')
+    {
+        json_out(Assistant::ForApp($dataDir, $store, $jobs)->State());
+    }
+
+    // A typed command (understood here, no AI) or a question for the agent. The page carries out `commands` at once
+    // and shows `proposals` to apply, through the same endpoints as its buttons.
+    if ($method === 'POST' && $path === '/api/assistant')
+    {
+        $b = body();
+        $assistant = Assistant::ForApp($dataDir, $store, $jobs);
+        $p = isset($b['p']) && in_array(rtrim((string)$b['p'], '/'), $store->Projects(), true) ? rtrim((string)$b['p'], '/') : null;
+        $text = (string)($b['prompt'] ?? '');
+        if (empty($b['ask']) && ($local = $assistant->Command($text, $p)) !== null)
+            json_out(['reply' => '', 'local' => true] + $local);
+        try
+        {
+            json_out($assistant->Ask($text, is_array($b['history'] ?? null) ? $b['history'] : [], $p, isset($b['f']) ? (string)$b['f'] : null, (string)($b['page'] ?? '')));
+        }
+        catch (AiError $e)
+        {
+            json_out(['error' => $e->getMessage(), 'type' => $e->type], $e->status);
+        }
     }
 
     // endregion

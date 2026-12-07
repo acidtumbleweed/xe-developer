@@ -1,0 +1,92 @@
+# The same app in a browser
+
+Why it's worth keeping, how IsDesktop() and window.phpxe make it easy, and testing pages with php -S and your usual tools.
+
+A phpxe-desktop app is a PHP web app. Keeping it able to run in an ordinary browser costs little, and pays off every day: browser tools, automated tests, and the option to put it on a server one day.
+
+## How the same code runs in both
+
+**In PHP**, `Desktop::IsDesktop()` says where you are:
+
+```php
+use Phpxe\Desktop\Desktop;
+
+$desktop = Desktop::IsDesktop();
+$dataDir = $desktop ? Desktop::DataDir() : __DIR__ . '/../storage';
+```
+
+The `Desktop` class comes from the Composer package `acidtumbleweed/phpxe-desktop`, so it exists in a browser too. There, `IsDesktop()` is `false`, and calls that need the desktop (dialogs, notifications) throw a `DesktopException`. Guard them:
+
+```php
+if ($desktop) {
+    Desktop::Notify('Saved', $title);
+}
+```
+
+**In templates**, pass the flag and hide what needs the desktop:
+
+```html
+<if cond="{desktop}">
+    <button formaction="/export">Export…</button>
+</if>
+```
+
+**In JavaScript**, `window.phpxe` exists only in the app's windows:
+
+```js
+const yes = window.phpxe
+    ? await phpxe.dialog.message('Delete it?', { buttons: 'yesno' })
+    : confirm('Delete it?');
+```
+
+In the app, `<html>` also gets the class `phpxe-desktop`, so CSS can tell too:
+
+```css
+html.phpxe-desktop .web-only { display: none; }
+```
+
+## Running it in a browser
+
+Compile the pages, then start PHP's server on the `public` folder:
+
+```bash
+vendor/bin/phpxe build pages build --config=phpxe.json --format=php
+php -S 127.0.0.1:8000 -t public
+```
+
+Open `http://127.0.0.1:8000`. With `-t public` and no router script, PHP serves files that exist in `public/` and sends every other address to `public/index.php`, which is the same arrangement the app has.
+
+> **Note:** Don't pass `public/index.php` as a router script here (`php -S … public/index.php`). Then *every* request goes to it, files included, and your CSS and JavaScript 404, unless the script returns `false` for files.
+
+## What you get
+
+- **Your browser's tools** with extensions, responsive views, throttling. (The app's F12 inspector is WebKit's, and works well too.)
+- **Automated tests** that drive the pages. With Playwright, for example:
+
+```js
+const { chromium } = require('playwright');
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.goto('http://127.0.0.1:8000/');
+  await page.fill('input[name=title]', 'Write tests');
+  await page.click('button.primary');
+  console.log(await page.textContent('.tasks'));
+  await browser.close();
+})();
+```
+
+- **PHPUnit** for the classes in `src/`, as for any PHP project.
+- **A way to the web**: the same app can be deployed to a server later, desktop parts hidden.
+
+## What's different in the app
+
+| | Browser (`php -S`) | phpxe-desktop |
+|---|---|---|
+| Who can reach it | Anything on your computer | Only the app's own windows (a token per run) |
+| Data folder | Whatever you choose (`storage/`) | `~/.local/share/<id>/` |
+| `Desktop::IsDesktop()` | `false` | `true` |
+| `window.phpxe` | missing | there |
+| External links | Open in the same tab | Open in the user's browser |
+| `target="_blank"` to your own pages | A new tab | A new app window |
+| Downloads | The browser's | Saved to Downloads, with a notification |

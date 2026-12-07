@@ -1,0 +1,390 @@
+{
+    "phpxe": {
+        "commit": "01562a0b01be",
+        "chapters": [
+            {
+                "slug": "what-is-phpxe",
+                "title": "What is phpxe?",
+                "part": "Getting started",
+                "about": "A template compiler for PHP: write HTML with values, conditions, loops and your own tags, and get plain PHP code that runs at close to hand-written speed."
+            },
+            {
+                "slug": "installing-phpxe",
+                "title": "Installing phpxe",
+                "part": "Getting started",
+                "about": "PHP 8.2, Composer and one repository: adding phpxe to a project, keeping the compiler off production, and trying the examples."
+            },
+            {
+                "slug": "your-first-phpxe-page",
+                "title": "Your first phpxe page",
+                "part": "Getting started",
+                "about": "From nothing to a rendered page twice: in three lines of PHP, then as a small site with a layout component and a build folder."
+            },
+            {
+                "slug": "a-phpxe-project-from-top-to-bottom",
+                "title": "A phpxe project from top to bottom",
+                "part": "Getting started",
+                "about": "Every folder of a project, what's compile time and what's runtime, and what a request actually does."
+            },
+            {
+                "slug": "phpxe-variables-and-indexing",
+                "title": "Variables, indexing and optional values",
+                "part": "The template language",
+                "about": "Printing values, looking inside arrays and objects, the ? for values that may be missing, globals, and braces that aren't variables."
+            },
+            {
+                "slug": "phpxe-escaping-and-trusted-html",
+                "title": "Escaping and trusted HTML",
+                "part": "The template language",
+                "about": "Every value is escaped and templates can't contain PHP. What escaping covers, what it doesn't, and how to print markup on purpose."
+            },
+            {
+                "slug": "phpxe-conditions",
+                "title": "Conditions",
+                "part": "The template language",
+                "about": "if, elseif, else and not; what counts as true; and comparing values with eq, gt, gte, lt and lte."
+            },
+            {
+                "slug": "phpxe-loops",
+                "title": "Loops",
+                "part": "The template language",
+                "about": "foreach over lists and maps, keys, an else for empty lists, and is_first, is_last and is_at."
+            },
+            {
+                "slug": "phpxe-attributes-classes-and-spreads",
+                "title": "Attributes, classes and spreads",
+                "part": "The template language",
+                "about": "Values in attributes, conditional classes with class:name, and spreading a map as attributes with {...name}."
+            },
+            {
+                "slug": "phpxe-template-components",
+                "title": "Template components",
+                "part": "Components",
+                "about": "A component is an HTML file used as a tag: naming, attributes as typed variables, components inside components, embedded or exported."
+            },
+            {
+                "slug": "phpxe-children-and-slots",
+                "title": "Children and slots",
+                "part": "Components",
+                "about": "Wrapping content with children, named slots for layouts, and reaching further out with level."
+            },
+            {
+                "slug": "phpxe-passing-attributes-through",
+                "title": "Passing attributes through",
+                "part": "Components",
+                "about": "{...rest} writes every attribute the template doesn't use; {...attributes} and {attributes[x]} give you all of them."
+            },
+            {
+                "slug": "phpxe-scope",
+                "title": "Scope",
+                "part": "Components",
+                "about": "Which variables a template can see: globals, attributes and loops, and why a component never sees its caller's loop variables."
+            },
+            {
+                "slug": "phpxe-component-classes",
+                "title": "Component classes",
+                "part": "Components",
+                "about": "Logic in PHP behind a component: Process(), reading attributes, consumed attributes, services, and templates carried by the class."
+            },
+            {
+                "slug": "phpxe-compiling-in-memory",
+                "title": "Compiling in memory",
+                "part": "The compiler",
+                "about": "Compile and render templates from PHP, with components, a configuration built in code, and the errors you can expect."
+            },
+            {
+                "slug": "phpxe-building-a-site",
+                "title": "Building a site",
+                "part": "The compiler",
+                "about": "The phpxe build command: its options, what it writes, things to know, and building from PHP."
+            },
+            {
+                "slug": "phpxe-json-reference",
+                "title": "The phpxe.json reference",
+                "part": "The compiler",
+                "about": "Every key the compiler reads, for sites and for plugins."
+            },
+            {
+                "slug": "phpxe-output-formats",
+                "title": "Output formats",
+                "part": "The compiler",
+                "about": "native, php and pxe: generated code, the instruction graph, or a serialized file, and which to choose."
+            },
+            {
+                "slug": "phpxe-custom-elements",
+                "title": "Custom elements",
+                "part": "The compiler",
+                "about": "Patterns: elements of your own that compile into instructions, with or without content."
+            },
+            {
+                "slug": "phpxe-custom-inputs",
+                "title": "Custom inputs",
+                "part": "The compiler",
+                "about": "New value syntax with its own delimiters, such as [nav.home] for translations, and where it works."
+            },
+            {
+                "slug": "phpxe-the-parser",
+                "title": "The parser",
+                "part": "The compiler",
+                "about": "phpxe's parser on its own: nodes, positions, errors and options, for linters, editors and migrations."
+            },
+            {
+                "slug": "phpxe-loading-and-rendering",
+                "title": "Loading and rendering",
+                "part": "The runtime",
+                "about": "The AssemblyLoader, contexts, Render or Execute, and a complete front controller."
+            },
+            {
+                "slug": "phpxe-values-and-types",
+                "title": "Values and types",
+                "part": "The runtime",
+                "about": "How strings, numbers, booleans, null, arrays and objects print, test, loop and index."
+            },
+            {
+                "slug": "phpxe-runtime-errors",
+                "title": "Runtime errors",
+                "part": "The runtime",
+                "about": "Every error a page can raise while it runs, what it means, and how to handle errors in production."
+            },
+            {
+                "slug": "phpxe-performance-and-caching",
+                "title": "Performance and caching",
+                "part": "The runtime",
+                "about": "Benchmarks against Twig, Blade, Latte and Smarty, why phpxe is fast, where to keep compiled pages, and the settings that matter."
+            },
+            {
+                "slug": "phpxe-using-plugins",
+                "title": "Using plugins",
+                "part": "Plugins",
+                "about": "Installing plugins with Composer, why they're dev dependencies, choosing them, prefixes, assets and overriding a component."
+            },
+            {
+                "slug": "phpxe-bulma-components",
+                "title": "The Bulma components",
+                "part": "Plugins",
+                "about": "The phpxe-bulma plugin: 32 Bulma components, their modifiers and attributes, with examples."
+            },
+            {
+                "slug": "phpxe-writing-a-plugin",
+                "title": "Writing a plugin",
+                "part": "Plugins",
+                "about": "A plugin from scratch: composer.json, phpxe.json, components, a shared class, a service, assets and tests."
+            },
+            {
+                "slug": "phpxe-deploying-a-site",
+                "title": "Deploying a phpxe site",
+                "part": "Sites in production",
+                "about": "What goes to the server, three ways to get it there, opcache, Apache and nginx, and a checklist."
+            },
+            {
+                "slug": "phpxe-the-example-blog",
+                "title": "The example blog",
+                "part": "Sites in production",
+                "about": "A tour of the complete blog in the phpxe repository, and the patterns worth copying from it."
+            },
+            {
+                "slug": "phpxe-recipes",
+                "title": "Recipes",
+                "part": "Sites in production",
+                "about": "Short answers for common needs: rebuilding while you work, titles, menus, forms, trees, dates, Markdown, JavaScript data, emails and caching."
+            },
+            {
+                "slug": "phpxe-testing-templates",
+                "title": "Testing templates",
+                "part": "Sites in production",
+                "about": "Compile and render in tests, what to check, both execution modes, and testing the build."
+            },
+            {
+                "slug": "how-phpxe-works-inside",
+                "title": "How phpxe works inside",
+                "part": "Inside phpxe",
+                "about": "Parsing, compiling, assemblies, exporting and running, and why each part is built the way it is."
+            },
+            {
+                "slug": "phpxe-from-jetson",
+                "title": "From Jetson to phpxe",
+                "part": "Inside phpxe",
+                "about": "Where phpxe came from, what changed on the way, and what's still planned."
+            },
+            {
+                "slug": "phpxe-quick-reference",
+                "title": "The phpxe quick reference",
+                "part": "Inside phpxe",
+                "about": "Everything in phpxe on one page, with links to the chapters."
+            }
+        ]
+    },
+    "phpxe-desktop": {
+        "commit": "7a15bf7e87a3",
+        "chapters": [
+            {
+                "slug": "what-is-phpxe-desktop",
+                "title": "What is phpxe-desktop?",
+                "part": "Getting started",
+                "about": "Desktop apps written like websites: phpxe pages and PHP, in a native window, handed out as one file that runs on its own."
+            },
+            {
+                "slug": "desktop-setting-up",
+                "title": "Setting up your computer",
+                "part": "Getting started",
+                "about": "The libraries, PHP, Composer and the phpxe-desktop tool itself: from a release or built from source, then checked with doctor."
+            },
+            {
+                "slug": "desktop-first-app",
+                "title": "Your first app in ten minutes",
+                "part": "Getting started",
+                "about": "new, run, change a page and watch it reload, then build it into one file and install it in your applications menu."
+            },
+            {
+                "slug": "desktop-app-folder",
+                "title": "What's in an app's folder",
+                "part": "Getting started",
+                "about": "The manifest, pages, components, the front controller, public files, your classes: what each part is for and what ends up in the built file."
+            },
+            {
+                "slug": "desktop-tutorial-start",
+                "title": "Tutorial 1: starting the to-do app",
+                "part": "Tutorial: a to-do app",
+                "about": "Plan the app, create it from the template, and tell the manifest what it needs."
+            },
+            {
+                "slug": "desktop-tutorial-database",
+                "title": "Tutorial 2: a database in the data folder",
+                "part": "Tutorial: a to-do app",
+                "about": "A small Tasks class over SQLite, kept where the app's data belongs, with values typed for the templates."
+            },
+            {
+                "slug": "desktop-tutorial-pages",
+                "title": "Tutorial 3: pages, components and forms",
+                "part": "Tutorial: a to-do app",
+                "about": "A task-item component, a page with a loop and an empty state, and a front controller that answers forms with post-redirect-get."
+            },
+            {
+                "slug": "desktop-tutorial-desktop",
+                "title": "Tutorial 4: making it a desktop app",
+                "part": "Tutorial: a to-do app",
+                "about": "A native confirm dialog, Export to a file you choose, a notification, and the open count in the window title."
+            },
+            {
+                "slug": "desktop-tutorial-ship",
+                "title": "Tutorial 5: shipping the to-do app",
+                "part": "Tutorial: a to-do app",
+                "about": "An icon, a bundled PHP, one file, and installing it like any other app."
+            },
+            {
+                "slug": "desktop-phpxe-templates",
+                "title": "phpxe templates for app developers",
+                "part": "Writing the app",
+                "about": "Everything about phpxe you need for an app's screens: values, conditions, loops, components, slots, and building pages."
+            },
+            {
+                "slug": "desktop-front-controller",
+                "title": "The front controller",
+                "part": "Writing the app",
+                "about": "One PHP file answers every request: routing, forms, sessions, JSON for your JavaScript, errors, and keeping it organised as it grows."
+            },
+            {
+                "slug": "desktop-keeping-data",
+                "title": "Keeping data",
+                "part": "Writing the app",
+                "about": "The data and cache folders, SQLite, settings files, files the user gives you, env placeholders, mounts and folders."
+            },
+            {
+                "slug": "desktop-browser-too",
+                "title": "The same app in a browser",
+                "part": "Writing the app",
+                "about": "Why it's worth keeping, how IsDesktop() and window.phpxe make it easy, and testing pages with php -S and your usual tools."
+            },
+            {
+                "slug": "desktop-php-api",
+                "title": "The desktop from PHP",
+                "part": "Reaching the desktop",
+                "about": "Phpxe\\Desktop\\Desktop, method by method: places, windows, events, dialogs, notifications, the clipboard, opening things outside."
+            },
+            {
+                "slug": "desktop-js-api",
+                "title": "The desktop from JavaScript",
+                "part": "Reaching the desktop",
+                "about": "window.phpxe, call by call: app, window, dialog, notify, clipboard, shell, emit and on. Promises, errors and what pages may not do."
+            },
+            {
+                "slug": "desktop-windows-events",
+                "title": "Windows and events",
+                "part": "Reaching the desktop",
+                "about": "The main window and the others, labels, sizes and titles, links and target=_blank, downloads, and events between PHP and every window."
+            },
+            {
+                "slug": "desktop-dialogs",
+                "title": "Dialogs, notifications and the clipboard",
+                "part": "Reaching the desktop",
+                "about": "Open, save, folder and message dialogs from PHP or JavaScript, filters and starting folders, notifications, and copying and pasting."
+            },
+            {
+                "slug": "desktop-file-types",
+                "title": "Files your app opens",
+                "part": "Reaching the desktop",
+                "about": "Your own file types and the ones you can open, openUrl, a second start going to the running app, and the arguments you were started with."
+            },
+            {
+                "slug": "desktop-building",
+                "title": "Building the single file",
+                "part": "Building and shipping",
+                "about": "What build does step by step, before commands, excludes, the two modes, the file's name, and looking inside with inspect."
+            },
+            {
+                "slug": "desktop-runtimes",
+                "title": "PHP runtimes",
+                "part": "Building and shipping",
+                "about": "Static, packed and system PHPs: which one to use when, pack, fetch, import, the runtime config, and checking extensions."
+            },
+            {
+                "slug": "desktop-installing",
+                "title": "Installing and uninstalling",
+                "part": "Building and shipping",
+                "about": "--install for you or for everyone, what it adds, the first-run offer, hooks, --where, and removing it cleanly."
+            },
+            {
+                "slug": "desktop-versions",
+                "title": "New versions",
+                "part": "Building and shipping",
+                "about": "Version numbers, what happens on the user's computer when a new file arrives, keeping data across versions, and the id that never changes."
+            },
+            {
+                "slug": "desktop-xepress-app",
+                "title": "xepress as a desktop app",
+                "part": "xepress on the desktop",
+                "about": "A whole CMS in a window: the example manifest, where its storage goes, building and running it, and what's different from a server."
+            },
+            {
+                "slug": "desktop-how-it-works",
+                "title": "How it works inside",
+                "part": "Inside and reference",
+                "about": "The single file, unpacking, PHP's server, the router, the token, the bridge and the control socket: and why each piece is there."
+            },
+            {
+                "slug": "desktop-manifest-reference",
+                "title": "phpxe-desktop.json reference",
+                "part": "Inside and reference",
+                "about": "Every key of the manifest, with its default and an example."
+            },
+            {
+                "slug": "desktop-command-reference",
+                "title": "Command reference",
+                "part": "Inside and reference",
+                "about": "Every phpxe-desktop command and option, and the options every built app understands."
+            },
+            {
+                "slug": "desktop-troubleshooting",
+                "title": "Troubleshooting",
+                "part": "Inside and reference",
+                "about": "Blank windows, PHP that won't start, missing extensions, no display, logs, the inspector, and starting again from clean."
+            },
+            {
+                "slug": "desktop-whats-next",
+                "title": "What's next",
+                "part": "Inside and reference",
+                "about": "Windows and macOS, protecting your code, serving from the archive, and how to follow along."
+            }
+        ]
+    }
+}

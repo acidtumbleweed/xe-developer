@@ -1,0 +1,84 @@
+# Escaping and trusted HTML
+
+Every value is escaped and templates can't contain PHP. What escaping covers, what it doesn't, and how to print markup on purpose.
+
+phpxe escapes **every** value it prints. You don't call a filter, and you can't forget one. This chapter shows what escaping does, why templates can't contain PHP, and the one way to print markup on purpose.
+
+## Everything is escaped
+
+```php
+$context->Set('name', '"Bob" <script>alert(1)</script>')
+        ->Set('url', '/search?a=1&b=2');
+```
+
+```html
+<a href="{url}" title="{name}">{name}</a>
+```
+
+```html
+<a href="/search?a=1&amp;b=2" title="&quot;Bob&quot; &lt;script&gt;alert(1)&lt;/script&gt;">&quot;Bob&quot; &lt;script&gt;alert(1)&lt;/script&gt;</a>
+```
+
+phpxe uses `htmlspecialchars` with `ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5`:
+
+- `&`, `<`, `>`, `"` and `'` are always escaped, in text and in attributes, whichever quote the attribute uses;
+- invalid UTF-8 is replaced instead of making the whole string vanish.
+
+Values built from several parts (`title="Open {name}'s page"`) are escaped piece by piece; the fixed text you wrote is left exactly as written.
+
+## What escaping doesn't do
+
+Escaping makes a value safe **as HTML**. It doesn't make every value safe in every place:
+
+- **URLs**: `href="{url}"` is escaped, but if `url` is `javascript:alert(1)`, it's still a working `javascript:` link. Check or build URLs in PHP when they come from people.
+- **Inside `<script>` and `<style>`**: braces there are never variables, so values can't be printed into scripts. Pass data to JavaScript through `data-` attributes instead (they're escaped) and read them with `element.dataset`:
+
+```html
+<div id="chart" data-points="{pointsJson}"></div>
+```
+
+```php
+$context->Set('pointsJson', json_encode($points));
+```
+
+## No PHP in templates
+
+A template that contains `<?php` (or the short `<?=`) doesn't compile:
+
+```
+PHP tags are not supported in phpxe markup; put logic in a component class or the back end (page.html:3:5)
+```
+
+That's what makes phpxe templates safe to hand to people who shouldn't run code on your server, like the owners of a site on a CMS. A template can only arrange the values it's given; all logic lives in your PHP, and in component classes you write.
+
+## Printing markup on purpose: `HtmlVariable`
+
+Sometimes a value *is* HTML: an article body your editor produced and you cleaned, or markup a Markdown library generated. Wrap it in an `HtmlVariable` and phpxe prints it untouched:
+
+```php
+use Acidtumbleweed\Phpxe\Assembly\Variable\Variables\HtmlVariable;
+
+$context->Set('body', new HtmlVariable($cleanHtml));
+```
+
+```html
+<article>{body}</article>
+```
+
+The decision to trust markup is made in PHP, where you can see where it came from, never in the template. Only wrap markup you produced yourself or ran through a sanitizer (such as HTML Purifier, or your CMS's cleaner).
+
+An `HtmlVariable` counts as true in a condition when it isn't empty, so `<if cond="{body}">` works as you'd expect.
+
+## Attributes keep their quotes
+
+phpxe writes attributes in the quote style you used:
+
+```html
+<p title='{t}'>        →  <p title='&quot;hi&quot;'>
+<p title="{t}">        →  <p title="&quot;hi&quot;">
+<p title={t}>          →  <p title="a b">
+```
+
+An unquoted attribute that holds a variable is written with double quotes, since a value could contain spaces. Unquoted fixed values (`<p title=hello>`) are left exactly as they are.
+
+Next: [Conditions](chapter phpxe-conditions).

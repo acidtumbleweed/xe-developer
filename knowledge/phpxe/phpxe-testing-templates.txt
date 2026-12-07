@@ -1,0 +1,138 @@
+# Testing templates
+
+Compile and render in tests, what to check, both execution modes, and testing the build.
+
+Templates are code, and phpxe makes them easy to test: compile in memory, render with known values, compare the HTML. This chapter shows a small test helper, what to test, and how to test both ways a template can run.
+
+## A helper
+
+With PHPUnit:
+
+```php
+<?php
+namespace Tests;
+
+use Acidtumbleweed\Phpxe\Compiler\Compiler;
+use Acidtumbleweed\Phpxe\Compiler\CompilerConfiguration;
+use Acidtumbleweed\Phpxe\Compiler\Export\NativeExporter;
+use PHPUnit\Framework\TestCase;
+
+abstract class TemplateTest extends TestCase
+{
+    /** Compiles $source with the project's configuration and renders it with $variables. */
+    protected static function Render(string $source, array $variables = []): string
+    {
+        $compiler = new Compiler(CompilerConfiguration::FromFile(__DIR__ . '/../phpxe.json'));
+        $assembly = $compiler->Compile($source, 'test.html');
+        if (getenv('PHPXE_NATIVE'))
+            $assembly = NativeExporter::Load($assembly);         // the generated code a build would run
+
+        $context = $assembly->CreateContext($compiler->Loader());
+        foreach ($variables as $name => $value)
+            $context->Set($name, $value);
+        return $context->Render();
+    }
+}
+```
+
+## Testing a component
+
+Take a component like this one:
+
+```html
+<!-- components/post-card.html -->
+<article class="post-card" class:featured="{post[featured]}">
+  <h2><a href="{base}/post/{post[slug]}">{post[title]}</a></h2>
+</article>
+```
+
+Render it with the attributes a page would give, and check the result:
+
+```php
+final class PostCardTest extends TemplateTest
+{
+    public function testFeaturedPostsAreMarked(): void
+    {
+        $html = self::Render('<post-card post="{post}" />', [
+            'base' => '',
+            'post' => ['slug' => 'hello', 'title' => 'Hello', 'featured' => true],
+        ]);
+
+        $this->assertStringContainsString('<article class="post-card featured">', $html);
+        $this->assertStringContainsString('<a href="/post/hello">Hello</a>', $html);
+    }
+
+    public function testTitlesAreEscaped(): void
+    {
+        $html = self::Render('<post-card post="{post}" />', [
+            'base' => '',
+            'post' => ['slug' => 'x', 'title' => '<script>', 'featured' => false],
+        ]);
+        $this->assertStringContainsString('&lt;script&gt;', $html);
+    }
+}
+```
+
+`assertStringContainsString` keeps tests readable and indifferent to whitespace elsewhere. For small components, `assertSame` on the whole output is fine. For larger HTML, parse it with PHP's `DOMDocument` (or `Dom\HTMLDocument` on PHP 8.4) and query it.
+
+## Testing pages
+
+Render each page from the build with typical data, as the front controller would:
+
+```php
+use Acidtumbleweed\Phpxe\Assembly\AssemblyLoader;
+
+public function testEveryPageRenders(): void
+{
+    $loader = new AssemblyLoader(__DIR__ . '/../build');
+    foreach (['index' => ['posts' => [$this->post]], 'about' => [], '404' => ['path' => '/x']] as $page => $data)
+    {
+        $context = $loader->Context($page)->Set('siteName', 'Test')->Set('base', '');
+        foreach ($data as $name => $value)
+            $context->Set($name, $value);
+        $this->assertStringContainsString('</html>', $context->Render(), $page);
+    }
+}
+```
+
+Run `composer build` before the tests (in CI, as a step), or build into a temporary folder inside the test with `Compiler::Build()`.
+
+## What to test
+
+- **Each branch**: an `<if>` with and without its value, a loop with items and empty.
+- **Missing optional values**: a post without an image, a user without a nickname. Undefined variables throw, so a test catches every place a value was assumed.
+- **Escaping** of anything a person typed.
+- **Component classes**: their `Process()` decisions (returning `false`, computed values).
+- **Compile errors you expect**: a template a user wrote (in a CMS, say) should fail with a useful message:
+
+```php
+public function testUnclosedIfIsReported(): void
+{
+    $this->expectException(\Acidtumbleweed\Phpxe\Compiler\CompileException::class);
+    $this->expectExceptionMessage('<if> is never closed');
+    self::Render('<if cond="{x}">oops');
+}
+```
+
+## Both execution modes
+
+`Compile()` gives an interpreted assembly; builds run generated code. They're checked to behave the same, but your tests can run both, as phpxe's own suite does:
+
+```bash
+composer test
+PHPXE_NATIVE=1 composer test
+```
+
+## Testing the build
+
+A test that runs the real build catches problems in `phpxe.json`, plugins and pages at once:
+
+```php
+public function testTheSiteBuilds(): void
+{
+    $out = sys_get_temp_dir() . '/build-' . bin2hex(random_bytes(4));
+    $built = (new Compiler(CompilerConfiguration::FromFile(__DIR__ . '/../phpxe.json')))
+        ->Build(__DIR__ . '/../pages', $out);
+    $this->assertContains('index', $built);
+}
+```

@@ -1,0 +1,121 @@
+# The parser
+
+phpxe's parser on its own: nodes, positions, errors and options, for linters, editors and migrations.
+
+The parser turns phpxe markup into plain data: a flat list of nodes, each with its position in the source. It knows nothing about components or patterns, depends on nothing, and gives back the source exactly. That makes it useful outside the compiler, for editors, linters, formatters and migration scripts.
+
+## Parsing
+
+```php
+use Acidtumbleweed\Phpxe\Parser\Parser;
+
+$nodes = (new Parser())->Parse('<a href="/u/{user[id]}" class="link">Hi {user[name]}</a>', 'example.html');
+```
+
+The result is a **flat** list, not a tree: an opening tag, the text, a closing tag, each in source order.
+
+```
+1:1   ElementNode <a> Open
+        href  = TextValue "/u/" + InputValue {user[id]}
+        class = TextValue "link"
+1:38  TextNode  TextValue "Hi " + InputValue {user[name]}
+1:53  ElementNode <a> End
+```
+
+Joining every node's `Raw()` gives back the exact source, so tools can change one node and write the rest untouched:
+
+```php
+echo implode('', array_map(fn($node) => $node->Raw(), $nodes));
+```
+
+## Nodes
+
+**`ElementNode`**: a tag.
+
+| Member | Meaning |
+|---|---|
+| `Name()` | the tag name, `a` |
+| `closure` | `ElementClosure::Open`, `SelfClosing` or `End` |
+| `attributes` | a list of `Attribute` in source order |
+| `Attribute('href')` | one attribute by name, or `null` |
+| `HasAttribute('href')` | whether it's there |
+| `HasStaticName()` | `false` for a name written as an input |
+| `IsStatic()` | whether nothing in the tag is an input |
+| `Position()` | where it starts |
+| `Raw()` | the tag exactly as written |
+
+**`TextNode`**: text between tags.
+
+| Member | Meaning |
+|---|---|
+| `segments` | `TextValue` and `InputValue` parts |
+| `text` / `Raw()` | the text as written |
+| `raw` | `true` for HTML comments and for the content of `<script>` and `<style>`, which are never split into inputs |
+| `Position()` | where it starts |
+
+HTML comments come through as raw text nodes.
+
+**`Attribute`**:
+
+| Member | Meaning |
+|---|---|
+| `Name()` | the name |
+| `value` | a list of `TextValue`/`InputValue` parts, or `null` for a bare attribute |
+| `quote` | `"` or `'`; an empty string when the value is unquoted |
+| `IsBoolean()` | a bare attribute (`disabled`) |
+| `IsStaticValue()` | no inputs in the value |
+| `RawValue()` | the value as written, without quotes |
+
+**Values**: `TextValue` has `text`; `InputValue` has `delimiters` (`"{}"`) and `handle` (`"user[id]"`). Both have `Raw()`.
+
+**`Position`**: `offset` (bytes from the start), `line`, `column`; as a string, `line:column`.
+
+## Errors
+
+```php
+(new Parser())->Parse("<div>\n  <p class=\"oops>\n</div>", 'page.html');
+// ParseException: Unterminated attribute value for 'class' (page.html:2:12)
+```
+
+The parser stops at the first problem:
+
+```
+Unterminated attribute value for 'class' (page.html:2:12)
+Unterminated tag <div> (page.html:1:1)
+End tag </p> can not have attributes (page.html:1:1)
+PHP tags are not supported in phpxe markup; put logic in a component class or the back end (page.html:3:5)
+```
+
+It doesn't check that tags are balanced; that's the compiler's job, because only the compiler knows which elements need closing.
+
+## Options
+
+`ParserOptions` sets what counts as an input:
+
+```php
+use Acidtumbleweed\Phpxe\Parser\ParserOptions;
+
+$options = new ParserOptions();
+$options = $options->WithInput('[]', '/^[a-z.]+$/');        // a new delimiter pair and its handle pattern
+$options->textInputs[] = '[]';                              // also recognized in text
+$options->rawText[] = 'textarea';                           // content passed through untouched
+
+$nodes = (new Parser($options))->Parse($source, 'page.html');
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `inputs` | `{}` with phpxe's variable pattern | delimiter pair → handle pattern; a bracketed token that doesn't match stays text |
+| `textInputs` | `['{}']` | pairs that are also recognized in text |
+| `rawText` | `['script', 'style']` | elements whose content isn't split into inputs |
+
+The compiler builds its own options from the configuration (`$config->parser`).
+
+## What you could build
+
+- **A linter** that walks `ElementNode`s and flags `<img>` without `alt`, or unknown components.
+- **A highlighter** for an editor, coloring each `InputValue` by its `Position`.
+- **A migration**: rename a variable across every template by rewriting `InputValue` handles and joining `Raw()`.
+- **An index** of which pages use which component.
+
+Next part: [Loading and rendering](chapter phpxe-loading-and-rendering).

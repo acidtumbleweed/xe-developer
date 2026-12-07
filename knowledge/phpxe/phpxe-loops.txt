@@ -1,0 +1,107 @@
+# Loops
+
+foreach over lists and maps, keys, an else for empty lists, and is_first, is_last and is_at.
+
+`<foreach>` repeats its content once for every item of a list. It can name the key, show something else when the list is empty, and treat the first, last or nth item differently.
+
+## Looping
+
+```html
+<ul>
+  <foreach collection="{posts}" as="post">
+    <li><a href="/blog/{post[slug]}">{post[title]}</a></li>
+  </foreach>
+</ul>
+```
+
+- `collection` takes one variable, in braces: an array, or any `Traversable` (an `ArrayObject`, an `Iterator`, a generator).
+- `as` names the variable each item is given inside the loop. It's a plain name: `as="post"`, not `as="{post}"`.
+
+The loop variable exists only inside the loop. If a global has the same name, the loop variable hides it until the loop ends.
+
+## Keys
+
+Add `key` to name the key as well:
+
+```html
+<dl>
+  <foreach collection="{settings}" as="value" key="name">
+    <dt>{name}</dt><dd>{value}</dd>
+  </foreach>
+</dl>
+```
+
+For a list, the key is the position (0, 1, 2…). For a map, it's the key you set.
+
+## When the list is empty
+
+An `<else />` inside the loop marks what to show when there's nothing to loop over:
+
+```html
+<foreach collection="{results}" as="result">
+  <search-result item="{result}" />
+<else />
+  <p>No results for “{query}”.</p>
+</foreach>
+```
+
+The collection must exist: a missing `collection` variable is an error (`Undefined variable {results} (search.html:3:1). …`), and so is a value that isn't a list:
+
+```
+<foreach> can only loop over an array or Traversable, got string.
+```
+
+When there's nothing to show, set the variable to an empty list, `[]`, or to `null`: both count as an empty list and run the `<else />` part. Anything else that isn't a list (a number, a string) is an error.
+
+## First, last and in between
+
+Inside a loop, three markers show their content only for certain items:
+
+| Marker | Shows its content for |
+|---|---|
+| `<is_first>` | the first item |
+| `<is_last>` | the last item |
+| `<is_at index="N">` | the item at position N (counting from 0) |
+
+Each takes `not` to mean the opposite. Separators are the usual use:
+
+```html
+<foreach collection="{tags}" as="tag">
+  <a href="/tag/{tag}">{tag}</a><is_last not>, </is_last>
+</foreach>
+```
+
+```html
+<a href="/tag/php">php</a>, <a href="/tag/templates">templates</a>
+```
+
+They belong to the nearest enclosing `<foreach>`. `index` is a fixed number.
+
+## Nested loops
+
+Loops nest; each has its own variable, and an inner loop can read the outer one's:
+
+```html
+<table>
+  <foreach collection="{rows}" as="row">
+    <tr>
+      <foreach collection="{row}" as="cell"><td>{cell}</td></foreach>
+    </tr>
+  </foreach>
+</table>
+```
+
+## Generators and large lists
+
+A generator works, and phpxe reads it once into an array before the loop starts (it has to know which item is last). For very large result sets, page them in PHP and loop over one page at a time; [Recipes](chapter phpxe-recipes) has a pagination example.
+
+## Mistakes the compiler catches
+
+```
+<foreach> requires a as="..." attribute
+as="..." must be a plain name like "post", not "{x}"
+<is_at> requires a index="..." attribute
+</foreach> found, but <if> (opened at 1:37) is still open (page.html:1:53)
+```
+
+Next: [Attributes, classes and spreads](chapter phpxe-attributes-classes-and-spreads).

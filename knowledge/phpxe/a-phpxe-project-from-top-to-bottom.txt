@@ -1,0 +1,88 @@
+# A phpxe project from top to bottom
+
+Every folder of a project, what's compile time and what's runtime, and what a request actually does.
+
+A phpxe project has two halves: the **sources** you edit, and the **build** the compiler writes from them. This chapter maps every folder, says what belongs where, and shows what a request actually does.
+
+## The folders
+
+```
+my-site/
+├── phpxe.json          compiler settings                                compile time
+├── pages/              one template per page                            compile time
+│   ├── index.html
+│   └── blog/
+│       └── post.html
+├── components/         one template per component; the file name is the tag   compile time
+│   ├── site-layout.html
+│   └── post-card.html
+├── src/                your PHP: data access, component classes          runtime
+├── build/              written by the compiler; never edit it            runtime
+│   ├── index.php
+│   ├── blog/post.php
+│   ├── com/site-layout.php
+│   └── com/post-card.php
+├── public/             the web root: front controller, CSS, images      runtime
+│   └── index.php
+└── vendor/
+```
+
+Nothing forces these names. The compiler reads the pages folder you give it, the component folder named in `phpxe.json`, and writes to the output folder you give it. These are simply the conventions the examples use.
+
+## Pages
+
+Every `.html` file under the pages folder becomes one assembly, and sub-folders are mirrored:
+
+| Source | Compiled to | Loaded as |
+|---|---|---|
+| `pages/index.html` | `build/index.php` | `index` |
+| `pages/blog/post.html` | `build/blog/post.php` | `blog/post` |
+| `pages/404.html` | `build/404.php` | `404` |
+
+A page isn't tied to a URL. Your front controller decides which page to render for a request: phpxe only draws it.
+
+## Components
+
+Every `.html` file in the component folder (sub-folders included) becomes a component named after the file, without the folder: `components/cards/post-card.html` is `<post-card>`. Give components a dash in their name: a component called `button` would also capture every `<button>` written inside its own template.
+
+Each component is compiled once, however many pages use it, and is either:
+
+- **exported** to `build/com/<name>.php` and loaded when a page first uses it (the default), or
+- **embedded** into every assembly that uses it, so the page file stands alone.
+
+[Template components](chapter phpxe-template-components) explains when to embed.
+
+## The build folder
+
+The build is the deployable unit. Besides pages and `com/`, it may contain:
+
+- `runtime.php` and `runtime/`: PHP classes and services that plugins need at runtime, bundled so the plugins themselves don't have to be installed in production;
+- nothing else. Templates, `phpxe.json` and the compiler never ship.
+
+Files in `build/` are written atomically (to a temporary name, then renamed), so a live site never reads a half-written page, even while you rebuild.
+
+## What a request does
+
+1. Your front controller (`public/index.php`) works out which page the URL asks for and loads the data.
+2. It asks an `AssemblyLoader` for a **context** for that page: `$loader->Context('blog/post')`.
+3. It sets values on the context: `->Set('post', $post)`.
+4. It calls `Render()` (returns the HTML) or `Execute()` (echoes it).
+5. The page runs. When it reaches a component, the loader includes `build/com/<name>.php` the first time, the component runs with its attributes, and its `<children />` run back in the page's scope.
+
+With opcache on, step 5 involves no file reading at all after the first request: compiled pages stay in PHP's shared memory as compiled code.
+
+## Compile time and runtime
+
+It helps to keep the two sides apart:
+
+| Compile time (your machine) | Runtime (the server) |
+|---|---|
+| `pages/`, `components/`, `phpxe.json` | `build/` |
+| The compiler and parser | The assembly runtime |
+| Plugins (Composer packages) | What plugins bundled into `build/` |
+| Compile-time component classes (`...Compiler`) | Runtime component classes |
+| Custom patterns | Instructions those patterns produced |
+
+When something is only needed to compile, it never has to be deployed, and a test in phpxe checks that compiled assemblies contain no compiler or parser classes.
+
+Next chapter: [Variables, indexing and optional values](chapter phpxe-variables-and-indexing).

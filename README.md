@@ -79,6 +79,28 @@ xe-market checks against the public key in its listing.
 | **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines |
 | **Your apps** (sidebar) | Each app's Git state as of its last fetch: ✓ up to date, ↓n out of date (to pull), ↑n not pushed, both = diverged, `local` = no remote branch, • = changes not committed (hover for details). ⟳ **Fetch all** asks every remote; ⇣ **Pull all** brings every app up to date, fast-forward only (one with commits of its own is left for its Git tab). One that fails doesn't stop the rest |
 | **Terminal** | Ctrl+` on any page: real shells docked at the bottom, tabs per app, they keep running between pages |
+| **✨ Assistant** | Ctrl+K on any page: type commands (run, build, stop, check, open, pull, push, commit) or ask the AI, through xe-agent (below) |
+
+### The assistant
+
+✨ **Ask** (or Ctrl+K) opens a drawer on every page. The conversation follows you from page to page.
+
+- **Commands**, understood by xe-developer itself (no AI, no xe-agent needed): `run`, `run notes`, `build`, `build
+  clock`, `stop`, `check`, `open layout.html` / `open notes`, `fetch`, `pull`, `push`, `install`, `commit <message>`,
+  `new branch <name>`. They act on the app you're in unless you name one (by its name or folder). Pull, push, commit
+  and install wait for you to click Apply; the others happen at once.
+- **Anything else goes to the AI** through [xe-agent](https://github.com/acidtumbleweed/xe-agent), your own local AI
+  gateway: your agents, budgets and approvals (the task is "Help build apps"). It sees your apps, the one you're in
+  (files, components, Git changes) and the file open in the editor, and looks up what it needs by itself (reads and
+  searches files, Git status/diffs/log, compiles the app to see errors, the phpxe and phpxe-desktop guides). It can
+  run, build, stop, check and open things at once. **Changes wait for you**: writing or deleting files (with the diff),
+  a new app from a template, commits, pull, push, a new branch, composer install, each with **Apply** or **Apply all**.
+  After a template change the app is compiled; if it fails, **Ask to fix it** sends the errors back.
+- **It knows phpxe and phpxe-desktop**: every request carries `knowledge/foundation.txt` (how these apps are made and
+  what good choices look like in them) and both READMEs, and its `docs` look-up searches both full guides (phpxe's 35
+  chapters, phpxe-desktop's 28) and the app's own README.md/CLAUDE.md. xe-agent caches those instructions, so after
+  the first question they cost a tenth. `php bin/knowledge.php` refreshes `knowledge/` from phpxe and phpxe-desktop
+  checkouts beside this one.
 
 ### Run and Build options
 
@@ -177,6 +199,8 @@ To list a new plugin of ours: add it to `marketplace/plugins.json` and push.
 | `src/Runtimes.php`, `bin/fetch-php.php` | PHP runtimes |
 | `src/Deploy.php` | xe-deploy: found where phpxe-desktop installs apps, started with an app's folder (🚀 Release) |
 | `src/Git.php`, `src/GitHub.php` | Git (status, commits, branches, pull/push as jobs) and GitHub (through `gh`) |
+| `src/Assistant.php`, `public/js/assistant.js` | The assistant: typed commands, the AI through xe-agent (`lib/XeAgent.php`, its client), the drawer |
+| `knowledge/`, `bin/knowledge.php` | What the assistant knows: the foundation (by hand), phpxe's and phpxe-desktop's READMEs and guides (copied) |
 
 Data lives in phpxe-desktop's data folder for the app (`~/.local/share/com.acidtumbleweed.xedeveloper`), or
 `$XEDEV_DATA`. `XEDEV_PHPXE_DESKTOP` points at a phpxe-desktop other than the one on your PATH.

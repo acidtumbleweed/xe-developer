@@ -1,0 +1,114 @@
+# Tutorial 5: shipping the to-do app
+
+An icon, a bundled PHP, one file, and installing it like any other app.
+
+The to-do app works. Now you make it into **one file** that runs on any Linux computer, whether it has PHP or not, and install it like any other app.
+
+## 1. An icon
+
+The template's `icon.png` is a placeholder. Replace it with your own:
+
+- a **square PNG, 256×256** (or larger), or an **SVG**;
+- simple shapes that still read at 32×32 in a menu.
+
+The manifest's `window.icon` names it. It's the window's icon, the menu entry's and the taskbar's.
+
+## 2. A PHP to bundle
+
+The manifest says `"mode": "bundled"`: the file carries its own PHP. phpxe-desktop needs a **runtime** for that, kept once per computer and used by all your apps:
+
+```bash
+phpxe-desktop runtime pack
+```
+
+`runtime pack` takes the PHP you're developing with (`php` on your PATH), with every extension its ini files load (`pdo_sqlite` among them) and the shared libraries they need, and stores it in `~/.local/share/phpxe-desktop/runtimes/`. ```
+Packed PHP 8.3.6 from /usr/bin/php as "php-8.3.6-packed" (85.7 MB, 58 extensions) in /home/you/.local/share/phpxe-desktop/runtimes/php-8.3.6-packed.
+Builds bundle it when it fits the app (or --runtime php-8.3.6-packed).
+```
+
+`phpxe-desktop runtime list` shows the runtimes you have. A packed runtime brings **every** extension your PHP loads (58 on a typical Ubuntu with a few extras), which is why the to-do app comes out around 36 MB. Most of that is PHP; the app itself is 0.4 MB.
+
+> **Note:** A packed runtime runs on your Linux distribution and newer ones. To hand an app to *anyone*, use a **static** runtime instead: `phpxe-desktop runtime fetch 8.3` downloads one that runs on every Linux. [PHP runtimes](chapter desktop-runtimes) compares them.
+
+## 3. Only what's needed
+
+```bash
+composer install --no-dev
+```
+
+`vendor/` goes into the file, so leave out packages you only use for development (PHPUnit and the like). This keeps the file small.
+
+## 4. Build
+
+```bash
+phpxe-desktop build
+```
+
+```
+> vendor/bin/phpxe build pages build --config=phpxe.json --format=php
+Built 3 assemblies in 4ms -> build
+Built /home/you/todo/dist/to-do (36.1 MB, 213 files, PHP 8.3.6 (packed) inside).
+
+Run it:      /home/you/todo/dist/to-do
+Install it:  /home/you/todo/dist/to-do --install
+```
+
+1. It runs `build.before`: the pages are compiled, fresh.
+2. It checks the runtime fits the manifest: PHP `>=8.2`, with `pdo_sqlite`.
+3. It packs the app folder (minus `build.exclude` and the always-left-out folders) and the runtime into a zip, and puts the launcher in front.
+
+The file is called after the app's name: **To-do** becomes `dist/to-do`.
+
+Look inside, if you're curious:
+
+```bash
+phpxe-desktop inspect dist/to-do
+```
+
+```
+To-do 0.1.0 (com.yourname.todo)
+  app:     213 files, 0.4 MB
+  PHP:     8.3.6 packed (x86_64-linux-gnu), 85.7 MB, core date libxml openssl pcre … pdo_sqlite … zip
+  payload: 34786367 (sha256 bd5405f6ef03be71)
+```
+
+## 5. Run and install
+
+```bash
+./dist/to-do
+```
+
+It's the same app, with no terminal and no dev keys. Your tasks are there too: the data folder belongs to the **id**, not to the file, so `run` and the built file share it.
+
+```bash
+./dist/to-do --install
+```
+
+Now **To-do** is in the applications menu under Office, with its icon, and `to-do` works in a terminal. Uninstall with `to-do --uninstall` (`--purge` also deletes the tasks).
+
+## 6. Hand it out
+
+Copy `dist/to-do` to another computer, or attach it to a GitHub release. On the other computer:
+
+```bash
+chmod +x to-do
+./to-do --install
+```
+
+(Downloads lose their "executable" mark; `chmod +x` gives it back.) Want the first run to offer installing by itself? Set `"install": {"prompt": true}` and build again.
+
+## A new version
+
+Change something, raise `"version"` in the manifest (`0.2.0`), and build again. Whoever runs the new file gets the new app with their tasks intact; running `--install` from it updates the installed copy. [New versions](chapter desktop-versions) explains what happens on their computer.
+
+## What you've learned
+
+| | Where it was |
+|---|---|
+| A manifest that says what the app needs | [Chapter 1](chapter desktop-tutorial-start) |
+| Data in the data folder, typed for templates | [Chapter 2](chapter desktop-tutorial-database) |
+| Components, loops, conditions, post-redirect-get | [Chapter 3](chapter desktop-tutorial-pages) |
+| Dialogs, notifications, the window title, from PHP and JS | [Chapter 4](chapter desktop-tutorial-desktop) |
+| Runtimes, building, installing | This chapter |
+
+From here, the [Writing the app](category:desktop-writing) and [Reaching the desktop](category:desktop-os) parts go deeper into each.

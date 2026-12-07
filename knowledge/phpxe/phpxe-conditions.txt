@@ -1,0 +1,118 @@
+# Conditions
+
+if, elseif, else and not; what counts as true; and comparing values with eq, gt, gte, lt and lte.
+
+`<if>` shows part of a template only when a condition holds. It has `<elseif />` and `<else />` branches, can be negated with `not`, and can compare a value with another.
+
+## The simplest form
+
+```html
+<if cond="{user}">
+  <p>Welcome back, {user[name]}.</p>
+</if>
+```
+
+`cond` takes one variable, in braces. The content shows when the value is **truthy**:
+
+| Value | Truthy? |
+|---|---|
+| `true` | yes |
+| non-empty string, including `'0'` | yes |
+| any number except `0` and `0.0` | yes |
+| non-empty array | yes |
+| an object (a `Countable` one only when it isn't empty) | yes |
+| `false`, `''`, `0`, `0.0`, `null`, `[]` | no |
+| a variable or index that doesn't exist | no (no error) |
+
+Two points differ from PHP. The string `'0'` is **true**, because it's text someone typed and not a number. A missing variable is simply false, so `<if cond="{user[admin]}">` is safe even when `user` has no `admin` key.
+
+## not
+
+`not` turns the test around:
+
+```html
+<if not cond="{posts}">
+  <p>Nothing here yet.</p>
+</if>
+```
+
+## else and elseif
+
+`<else />` and `<elseif />` are self-closing markers inside the `<if>`. Everything after a marker belongs to that branch:
+
+```html
+<if cond="{user[admin]}">
+  <a href="/admin">Admin</a>
+<elseif cond="{user}" />
+  <a href="/account">Your account</a>
+<else />
+  <a href="/signin">Sign in</a>
+</if>
+```
+
+There can be any number of `<elseif />`s, at most one `<else />`, and the `<else />` comes last.
+
+## Comparisons
+
+Add **one** of `eq`, `gt`, `gte`, `lt` or `lte` to compare the value with something:
+
+```html
+<if cond="{count}" eq="0">No comments
+<elseif cond="{count}" eq="1" />One comment
+<else />{count} comments
+</if>
+
+<if cond="{stock}" lt="5"><span class="tag">Only {stock} left</span></if>
+
+<if cond="{section}" eq="blog">You're reading the blog.</if>
+```
+
+The value to compare with can be fixed text, or another variable:
+
+```html
+<if cond="{item[id]}" eq="{selected}">…</if>
+```
+
+How two values compare depends on what they are:
+
+| Both sides | Compared as | Example that's true |
+|---|---|---|
+| numbers, or text that's a number | numbers | `"2.0"` eq `2` · `"9"` lt `10` |
+| one side is a boolean | booleans (the other side by truthiness) | `true` eq `"yes"` |
+| anything else | text, by `strcmp` | `"apple"` lt `"banana"` |
+
+Text that isn't a number compared with a number is compared as text: `"abc"` gt `9` is true, because `"a"` sorts after `"9"`. Compare like with like.
+
+If either side doesn't exist, the comparison is false (no error), and `not` makes it true.
+
+Only one comparison is allowed per `<if>`; for a range, nest them:
+
+```html
+<if cond="{age}" gte="13"><if cond="{age}" lt="20">Teenager</if></if>
+```
+
+## Conditions inside attributes
+
+For a single class, `class:name="{cond}"` is shorter than an `<if>`:
+
+```html
+<li class="item" class:current="{item[active]}">…</li>
+```
+
+[Attributes, classes and spreads](chapter phpxe-attributes-classes-and-spreads) has more.
+
+## Mistakes the compiler catches
+
+```
+<if> is never closed (page.html:4:1)
+</if> has no matching <if>
+<if> needs a variable in cond="...", e.g. <if cond="{loggedIn}">
+<if> can only use one of eq, gt, gte, lt, lte
+<else /> must be directly inside an <if> or <foreach>
+Only one <else /> is allowed here
+<elseif /> can not follow <else />
+```
+
+Every message ends with the file, line and column of the tag.
+
+Next: [Loops](chapter phpxe-loops).

@@ -1,0 +1,88 @@
+# Tutorial 4: making it a desktop app
+
+A native confirm dialog, Export to a file you choose, a notification, and the open count in the window title.
+
+So far the to-do app is a website in a window. This chapter adds what makes it feel like a desktop app:
+
+- a **native confirmation dialog** before deleting a task;
+- **Export…** to a Markdown file the user chooses, with a **notification** when it's done;
+- the number of open tasks in the **window title**.
+
+Some of this is done from PHP, some from JavaScript, to show both.
+
+## Export, from PHP
+
+The front controller from the last chapter already has it:
+
+```php
+case '/export':
+    if ($desktop && ($file = Desktop::SaveFile(['title' => 'Export the list', 'name' => 'to-do.md'])) !== null)
+    {
+        file_put_contents($file, $tasks->Markdown());
+        Desktop::Notify('List exported', basename($file));
+        $_SESSION['message'] = 'Exported to ' . $file . '.';
+    }
+    break;
+```
+
+- **`Desktop::SaveFile()`** opens the system's own Save dialog over the app's window, and **waits** for the answer: a full path, or `null` if the user cancelled. The request simply takes as long as the user does.
+- PHP then writes the file itself, with `file_put_contents`. PHP runs as the user, so it can write wherever the user chose.
+- **`Desktop::Notify()`** shows a desktop notification.
+- The message on the page says where it went.
+
+Click **Export…**, pick a place, and open the file:
+
+```
+- [ ] Build the to-do app
+- [ ] Ship it
+- [x] Read the phpxe-desktop guide
+```
+
+> **Note:** `Desktop` calls only work in the desktop app: in a browser, `Desktop::IsDesktop()` is false and the Export button isn't shown. That's why the branch checks `$desktop` too. [The desktop from PHP](chapter desktop-php-api) lists every call.
+
+## Confirm before deleting, from JavaScript
+
+Replace `public/app.js` with:
+
+```js
+// The to-do app's JavaScript. Everything here is optional: without it (or in a browser) the forms still work.
+
+// Ask before deleting: a native dialog in the desktop app, the browser's confirm() elsewhere.
+document.addEventListener('submit', async (e) => {
+  const form = e.target;
+  const question = form.dataset.confirm;
+  if (!question || form.dataset.confirmed) return;
+  e.preventDefault();
+  const yes = window.phpxe
+    ? await phpxe.dialog.message(question, { buttons: 'yesno', kind: 'warning' })
+    : confirm(question);
+  if (yes) {
+    form.dataset.confirmed = '1';
+    form.requestSubmit();
+  }
+});
+
+// The window's title shows how much is left: "To-do (3)".
+if (window.phpxe) {
+  const open = Number(document.getElementById('count')?.dataset.open || 0);
+  phpxe.window.setTitle(open ? `To-do (${open})` : 'To-do');
+}
+```
+
+- **`window.phpxe`** is there in the app's windows, and only there. Checking for it keeps the same script working in a browser.
+- **`phpxe.dialog.message(text, {buttons: 'yesno', kind: 'warning'})`** shows a native message box and resolves to `true` (Yes) or `false` (No). Every `phpxe` call returns a promise, so `await` it.
+- The delete form carries its question in `data-confirm` (from the component, with the task's name in it). The handler stops the submit, asks, and submits again if the answer is yes.
+
+## The window title, from JavaScript
+
+The last three lines set the title from the count the page put in `data-open`. Since every change ends in a fresh page, the title is always current: add a task and it says **To-do (4)**.
+
+> **Tip:** You could set the title from PHP instead, with `Desktop::SetTitle()`. From JavaScript is simpler here, because the page already knows the number. Use PHP when something happens with no page involved.
+
+## Try it
+
+Delete a task: a Yes/No box asks first. Export the list: a Save dialog, then a notification. Watch the title change as you tick tasks off.
+
+The app is done. In the last chapter you turn it into a file you can give to anyone.
+
+Next: [Tutorial 5: shipping the to-do app](chapter desktop-tutorial-ship).

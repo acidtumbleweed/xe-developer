@@ -1,0 +1,73 @@
+# What is phpxe?
+
+A template compiler for PHP: write HTML with values, conditions, loops and your own tags, and get plain PHP code that runs at close to hand-written speed.
+
+**phpxe** (say it "PHP executable") is a template compiler for PHP. You write pages and components as ordinary HTML with a few additions: `{variables}`, `<if>`, `<foreach>`, and your own tags such as `<site-layout>` or `<post-card>`. phpxe turns them into PHP code **before** your site ever serves a request. At request time there's nothing left to work out: the page runs straight through.
+
+This chapter explains the idea, what you get from it, and how phpxe is put together. The rest of the guide teaches everything else, one piece at a time.
+
+## The problem it solves
+
+Every template engine answers the same questions about every template:
+
+- Which parts are fixed markup, and which are values?
+- Where do the loops and conditions start and end?
+- Which tags are components, and where do they live?
+- Which values need escaping?
+
+None of these answers ever change between two requests for the same page, yet most engines work some of them out again on each request, or keep half-finished answers in a cache.
+
+phpxe answers them **once, at build time**, and writes the result down. A page that's pure HTML becomes a single `echo`. A page with values becomes a few `echo` statements with the values spliced in by position, escaped as they go.
+
+```
+ your .html ──► Parser ──► nodes ──► Compiler ──► Assembly ──► build/*.php
+                                                                    │
+            each request: AssemblyLoader ──► Context (your values) ──► HTML
+```
+
+## What you get
+
+**Speed.** A blog page with a layout, a sidebar and twenty post cards renders in about 83 microseconds. That's close to hand-written PHP (52 µs) and roughly twice as fast as Twig, Blade, Latte and Smarty on the same page. [Performance and caching](chapter phpxe-performance-and-caching) has the numbers and how they were measured.
+
+**Mistakes caught early.** An `<if>` that's never closed, a `<foreach>` without `as`, or a component that includes itself is reported when you build, with the file, line and column:
+
+```
+</foreach> found, but <if> (opened at 2:3) is still open (pages/blog.html:3:1)
+```
+
+**Safety by default.** Every value is HTML-escaped, in text and in attributes. Templates can't contain PHP at all. A template can only arrange the values your program hands it, which is why a CMS like xepress can let site owners edit templates in the browser.
+
+**Real components.** A component is an HTML file whose name is its tag. It takes attributes, wraps content (`<children />`), fills named slots, passes extra attributes through, and can have a PHP class behind it when it needs logic.
+
+**A small production footprint.** The compiler stays on your machine. A deployed site needs only the runtime library and the compiled `build/` folder.
+
+## Three libraries
+
+phpxe is developed as one repository holding three Composer libraries:
+
+| Library | What it does | Deploy it? |
+|---|---|---|
+| **assembly** | The runtime: loads compiled pages and renders them. Depends on nothing. | Yes |
+| **parser** | Turns markup into plain data (nodes with positions). Depends on nothing. | No |
+| **compiler** | Turns parsed markup into assemblies and writes the build. Uses the other two. | Only to compile on the server |
+
+The parser is useful on its own too: editors, linters and other tools can read phpxe templates with it. [The parser](chapter phpxe-the-parser) shows how.
+
+## Words used in this guide
+
+- **Template**: an `.html` file written in phpxe's language.
+- **Page**: a template in your pages folder. Each page is compiled to its own file in `build/`.
+- **Component**: a template used as a tag inside other templates, like `<post-card>`.
+- **Assembly**: a compiled template, the unit the runtime loads. An assembly never changes and holds no request data.
+- **Context**: one execution of an assembly. You put values in a context with `Set()`, then `Render()` or `Execute()` it.
+- **Build**: the folder of compiled assemblies (usually `build/`). It's what you deploy.
+- **Pattern**: the compiler's name for an element with special meaning, such as `<if>` or `<foreach>`. You can add your own.
+- **Plugin**: a Composer package of ready-made components, such as the Bulma plugin.
+
+## Where phpxe comes from
+
+phpxe is the successor to an earlier compiler called Jetson. It keeps Jetson's central idea and replaces nearly everything else: a new parser, a single-pass compiler, a runtime with no per-request state on shared objects, auto-escaping, and code generation. [From Jetson to phpxe](chapter phpxe-from-jetson) tells that story and lists what's still planned.
+
+phpxe is also what draws every page of **xepress**, the CMS this site runs on.
+
+Next: [Installing phpxe](chapter installing-phpxe).

@@ -1,0 +1,127 @@
+# Custom inputs
+
+New value syntax with its own delimiters, such as [nav.home] for translations, and where it works.
+
+An **input** is a value in a template that's resolved when the page runs. `{name}` is the built-in kind. You can add others with their own delimiters, such as a translation lookup written `[nav.home]`, by registering an input factory.
+
+## The pieces
+
+| Piece | Runs | Job |
+|---|---|---|
+| `IInputFactory` | compile time | turns the text between the delimiters (the **handle**) into an input |
+| `IInput` | request time | `Resolve(Context $ctx, bool $strict): ?IVariable` returns the value |
+
+## Example: translations with `[key]`
+
+```php
+<?php
+namespace App\Inputs;
+
+use Acidtumbleweed\Phpxe\Assembly\Context;
+use Acidtumbleweed\Phpxe\Assembly\Input\IInput;
+use Acidtumbleweed\Phpxe\Assembly\RestoresState;
+use Acidtumbleweed\Phpxe\Assembly\Variable\IVariable;
+use Acidtumbleweed\Phpxe\Assembly\Variable\Variables;
+
+/** Runtime: looks a key up in the translations service. */
+final class Translation implements IInput
+{
+    use RestoresState;
+
+    public function __construct(private string $key = '') {}
+
+    public function Resolve(Context $ctx, bool $strict = true): ?IVariable
+    {
+        return Variables::From($ctx->Service('translations')->Get($this->key));
+    }
+}
+```
+
+```php
+<?php
+namespace App\Inputs;
+
+use Acidtumbleweed\Phpxe\Assembly\Input\IInput;
+use Acidtumbleweed\Phpxe\Compiler\Input\IInputFactory;
+use Acidtumbleweed\Phpxe\Compiler\Input\InputPosition;
+
+/** Compile time: one Translation per handle. */
+final class TranslationFactory implements IInputFactory
+{
+    public function Create(string $handle, InputPosition $position): IInput
+    {
+        return new Translation($handle);
+    }
+}
+```
+
+Register it under a delimiter pair, with a pattern the handle must match:
+
+```json
+{
+    "inputs": { "[]": { "factory": "App\\Inputs\\TranslationFactory", "pattern": "/^[a-z][a-z.]*$/" } },
+    "services": { "translations": "App\\Translations" }
+}
+```
+
+```html
+<a href="/" title="[nav.home]">…</a>
+<input placeholder="[search.placeholder]">
+```
+
+```html
+<a href="/" title="Home page">…</a>
+<input placeholder="Search the site">
+```
+
+The value is escaped like any other. `Variables::From()` turns a plain PHP value (string, number, bool, array, object, null) into the `IVariable` phpxe expects.
+
+## Rules
+
+- **Delimiters are exactly two characters**: an opening and a closing one, such as `[]` or `<>`.
+- **The handle must match the pattern**, or the whole thing stays plain text. `[not valid!]` above is left alone because of the space and `!`. Without a `pattern`, the default is `/^[A-Za-z_][\w.\-]*$/`.
+- **Inputs work in attribute values and element names.** Text content only recognizes `{}` by default, so that ordinary brackets in your prose stay prose.
+- **`$strict`** is `false` when the input is used in a condition (`<if cond="[x]">`): return `null` for "missing" there instead of throwing.
+
+## Inputs in text
+
+To make your delimiters work in text as well, add them to the parser's text inputs before creating the compiler. This is only possible in PHP, not in `phpxe.json`:
+
+```php
+$config = CompilerConfiguration::FromFile(__DIR__ . '/phpxe.json');
+$config->parser->textInputs[] = '[]';
+$compiler = new Compiler($config);
+```
+
+```html
+<p>[welcome.text] {name}</p>        →  <p>Welcome back, Ann</p>
+```
+
+Choose delimiters that don't appear in your text. `<>` can't work in text: it's read as a tag there.
+
+## Where an input was written
+
+`Create()` receives an `InputPosition`, for inputs that should behave differently by place:
+
+| Position | Written as |
+|---|---|
+| `InputPosition::Text` | in text |
+| `InputPosition::ElementName` | `<[x]>` as a tag name |
+| `InputPosition::AttributeName` | an attribute name, like `{...rest}` |
+| `InputPosition::AttributeValue` | inside an attribute value |
+
+## Not in native builds
+
+The native format compiles the built-in inputs into PHP expressions, and it can't do that for yours. A build that uses a custom input must use another format:
+
+```
+The native exporter does not support the input App\Inputs\Translation; export with --format=php or --format=pxe instead.
+```
+
+```bash
+vendor/bin/phpxe build pages build --format=php
+```
+
+For the `php` format, inputs need `__set_state()`, which the `RestoresState` trait gives them. Often a [component class](chapter phpxe-component-classes) or a value prepared in PHP is the simpler answer, and keeps you on the native format.
+
+Next: [The parser](chapter phpxe-the-parser).

@@ -1,0 +1,50 @@
+# From Jetson to phpxe
+
+Where phpxe came from, what changed on the way, and what's still planned.
+
+phpxe grew out of an earlier compiler called **Jetson**. It keeps Jetson's central idea and replaces almost everything else. This chapter is the short history, and what's still planned.
+
+## Jetson's idea
+
+A template engine spends most of each request deciding things that never change: where tags start, which parts are fixed, which elements are special. Jetson decided once, at build time, and ran a precomputed program on each request. Fixed markup was joined at compile time and values were spliced in by position, so a static page became a single `echo`. Typed variables, patterns as the extension point for special elements, components embedded or exported, and a runtime separate from the compiler all came from Jetson.
+
+## What changed
+
+**Syntax.** Jetson had three kinds of brackets: `<[Name]>` for variables, `{field}` for the current item of a collection, `(title)` for a component's attribute. phpxe uses one: `{name}`, with `[key]` to index, anywhere in text, attribute values or element names.
+
+| Jetson | phpxe |
+|---|---|
+| `<[Name]>`, `attr="[Name]"` | `{name}` |
+| `{field}` of the current collection item | `<foreach collection="{posts}" as="post">` and `{post[field]}` |
+| `(title)` | `{title}`: attributes are variables in the component |
+| `(*)`, `(* - a, b)` | `{...attributes}`, `{...rest}` |
+| `<vars path="a/b">` | `{a[b][c]}` |
+| collections registered with `AddCollection()` | any array or `Traversable` passed with `Set()` |
+| `<if cond>` truthiness only | plus `<elseif />`, `<else />`, `eq`/`gt`/`gte`/`lt`/`lte` |
+| | new: `{name?}`, `key`, `<foreach>…<else />`, named slots, `class:name` |
+
+**Safety.** Jetson echoed values raw. phpxe escapes everything, and `HtmlVariable` is the deliberate exception.
+
+**Correctness.** Per-request state lived on the cached assembly in Jetson; non-embedded and nested components could run the wrong template; children ran in the component's scope; the value `0` aborted a render. Each of these has a regression test in phpxe so it can't come back.
+
+**The parser.** Rebuilt as pure data with positions. It handles comments, doctypes, `<script>` and `<style>`, every quoting style and a literal `<` in text, and reproduces the source byte for byte.
+
+**The compiler.** A single pass instead of a tick-based state machine, no logging dependency, recursion detection, components compiled once, every error with file, line and column.
+
+**Speed.** Code generation (the `native` format) made phpxe about twice as fast as the popular engines. Its name ("PHP executable") comes from that goal.
+
+**Packaging.** Three libraries, so production installs only the runtime; plugins as Composer packages.
+
+## What's planned
+
+These are open on phpxe's roadmap:
+
+- **A development loader** that recompiles a page when its template changed, so development needs no build step ([Recipes](chapter phpxe-recipes) has a stand-in).
+- **Default attribute values** for components.
+- **Conditional values for other attributes**, like `class:name` does for classes.
+- **Variable indexes**: `{posts[{i}]}`.
+- **Safe JSON inside `<script>`**, escaped for HTML.
+- **Component assets**: CSS and JavaScript a component ships, collected into per-page bundles.
+- **Compile-time constants**: values known at build time (the site name, asset hashes) folded into the fixed markup.
+- **Component compile hooks** through `ICompilerComponent`.
+- **Publishing**: separate packages on Packagist, a `v0.1.0` tag, and CI on PHP 8.2–8.4.

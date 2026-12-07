@@ -1,0 +1,91 @@
+# Scope
+
+Which variables a template can see: globals, attributes and loops, and why a component never sees its caller's loop variables.
+
+Which variables can a template see? phpxe's answer is **lexical scope**: what a piece of markup can see depends on where it was written, not on where it ends up being rendered. Once that clicks, components behave the way you'd expect.
+
+## The three kinds of variable
+
+| Kind | Where it comes from | Visible in |
+|---|---|---|
+| **Globals** | `$context->Set()` | the page and every component, at any depth |
+| **Attributes** | the attributes on a component tag | that component's own template |
+| **Loop variables** | `as` and `key` of a `<foreach>` | inside that loop, in the template it was written in |
+
+## Components see globals and their attributes
+
+```php
+$context->Set('siteName', 'Acme');
+```
+
+```html
+<!-- components/site-footer.html -->
+<footer>© {year} {siteName} · {note}</footer>
+```
+
+```html
+<site-footer note="Made with phpxe" />
+```
+
+`siteName` (and `year`, if set) is a global; `note` is an attribute. Both are visible.
+
+## Components don't see the caller's loop variables
+
+```html
+<foreach collection="{posts}" as="post">
+  <post-card title="{post[title]}" />
+</foreach>
+```
+
+Inside `post-card.html`, `{post}` is **not** defined. The component sees `title` because it was passed. That's the point: a component's template means the same thing wherever it's used, and it can't depend by accident on what its caller happened to call a loop variable. Pass what it needs.
+
+## Children see the caller's variables
+
+Content between a component's tags is part of the **caller's** template, so it sees the caller's variables, loops included, and not the component's attributes:
+
+```html
+<foreach collection="{posts}" as="post">
+  <card title="{post[title]}">
+    <p>{post[excerpt]}</p>      <!-- fine: written here, inside the loop -->
+  </card>
+</foreach>
+```
+
+The same goes for slots.
+
+## Attributes hide globals, inside the component only
+
+If an attribute has the same name as a global, the component sees the attribute:
+
+```php
+$context->Set('title', 'Global title');
+```
+
+```html
+<!-- components/x-heading.html -->
+<h2>{title}</h2>
+```
+
+```html
+<x-heading title="Local title" />
+<p>{title}</p>
+```
+
+```html
+<h2>Local title</h2>
+<p>Global title</p>
+```
+
+The global itself never changes, and the page sees it again after the component.
+
+The same is true of loop variables: inside `<foreach collection="{items}" as="title">`, `{title}` is the item, and after the loop it's the global again.
+
+## Templates can't set variables
+
+There's no assignment in phpxe. A template reads values; it doesn't make new ones, except for loop variables. When a page needs a computed value (a formatted date, a total, a URL), compute it in PHP before rendering, or in a component class, which can `Set()` variables for its own template.
+
+## Why lexical
+
+phpxe's predecessor kept variables on one shared stack, and children ran in the component's scope rather than the caller's. Content between a component's tags could see the component's internals, and a component could depend by accident on names its caller happened to use. Lexical scope makes every component a closed box with a clear list of inputs (its attributes and the globals). It also lets the compiler work out where each variable lives once, at build time, which is part of why rendering is fast.
+
+Next: [Component classes](chapter phpxe-component-classes).

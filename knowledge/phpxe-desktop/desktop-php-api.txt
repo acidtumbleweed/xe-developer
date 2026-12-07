@@ -1,0 +1,109 @@
+# The desktop from PHP
+
+Phpxe\Desktop\Desktop, method by method: places, windows, events, dialogs, notifications, the clipboard, opening things outside.
+
+`Phpxe\Desktop\Desktop` is your PHP code's way to the app's windows and the computer. Every method is static. In a desktop app the class is always loaded. It's also the Composer package `acidtumbleweed/phpxe-desktop`, so your code runs unchanged in a browser, where `IsDesktop()` is false.
+
+```php
+use Phpxe\Desktop\Desktop;
+use Phpxe\Desktop\DesktopException;
+```
+
+## Where am I?
+
+| Method | Returns |
+|---|---|
+| `IsDesktop(): bool` | True in a phpxe-desktop app (built, or under `run`). |
+| `IsDev(): bool` | True under `phpxe-desktop run`. |
+| `Id(): string` | The app's id: `com.yourname.todo`. |
+| `Args(): array` | The command-line arguments it was started with (files to open, flags). |
+| `DataDir(string $sub = ''): string` | `~/.local/share/<id>[/$sub]`, created if missing. |
+| `CacheDir(string $sub = ''): string` | `~/.cache/<id>[/$sub]`, created if missing. |
+| `AppDir(): string` | The app's own files (don't write here). |
+
+PHP's own functions do the rest: the file system, PDO, curl and sockets all work, with the user's rights. Your app is as capable as any program the user runs.
+
+## Windows
+
+| Method | |
+|---|---|
+| `OpenWindow(string $url, array $options = []): string` | Opens another window on one of the app's pages (`/notes/3`). Returns its label. Options: `label`, `title`, `width`, `height`, `resizable`. |
+| `CloseWindow(?string $label = null)` | Closes one (default: the main window). Closing the last one quits. |
+| `SetTitle(string $title, ?string $label = null)` | Sets a window's title. |
+| `Windows(): array` | `[['label' => 'main', 'title' => '…', 'url' => '…'], …]`. |
+| `Emit(string $name, mixed $data = null, ?string $label = null)` | Sends an event to the pages: every window's, or one. See [Windows and events](chapter desktop-windows-events). |
+| `Quit()` | Closes every window and stops the app. |
+
+Calls from PHP that don't name a window act on the **main** window (label `main`, the first one).
+
+## Dialogs
+
+Each one opens over the app's window and **waits** for the user. The request is simply waiting too.
+
+| Method | Returns |
+|---|---|
+| `OpenFile(array $options = []): ?string` | A file's path, or `null` when cancelled. |
+| `OpenFiles(array $options = []): array` | Paths (`[]` when cancelled). |
+| `OpenFolder(array $options = []): ?string` | A folder's path, or `null`. |
+| `SaveFile(array $options = []): ?string` | Where to save, or `null`. It doesn't create the file: you write it. |
+| `Message(string $message, array $options = []): bool` | `true` for OK/Yes, `false` for Cancel/No. |
+
+Options:
+
+- **`title`**: the dialog's title.
+- **`path`**: the folder it starts in.
+- **`filters`**: `[['name' => 'Images', 'extensions' => ['png', 'jpg']], ['name' => 'All files', 'extensions' => ['*']]]`.
+- **`name`** (SaveFile): the suggested file name.
+- **`kind`** (Message): `info`, `warning` or `error`.
+- **`buttons`** (Message): `ok`, `okcancel` or `yesno`.
+
+```php
+$path = Desktop::OpenFile([
+    'title' => 'Import a CSV',
+    'path' => getenv('HOME') . '/Documents',
+    'filters' => [['name' => 'CSV', 'extensions' => ['csv']]],
+]);
+if ($path !== null && Desktop::Message('Import ' . basename($path) . '?', ['buttons' => 'yesno'])) {
+    $rows = array_map('str_getcsv', file($path));
+}
+```
+
+## The rest of the computer
+
+| Method | |
+|---|---|
+| `Notify(string $title, string $body = '')` | A desktop notification, under the app's name. |
+| `GetClipboard(): string` / `SetClipboard(string $text)` | The clipboard (text). |
+| `OpenExternal(string $target)` | A web address in the user's browser, a `mailto:` in their mail app, or a **file or folder** in the app the system uses for it (an existing path). |
+
+```php
+Desktop::OpenExternal('https://example.com/help');
+Desktop::OpenExternal(Desktop::DataDir('exports'));      // the folder, in the file manager
+Desktop::OpenExternal($pdfPath);                          // the PDF, in the PDF viewer
+```
+
+Only PHP can open files and folders this way. Pages can open web addresses only: a page that has somehow been fed bad content still can't launch programs.
+
+## Anything else: Call
+
+Every method above is a thin wrapper over `Call($command, $args)`, which sends a command to the launcher and returns its answer. Commands without a method of their own:
+
+```php
+Desktop::Call('window.maximize', ['on' => true]);
+Desktop::Call('window.fullscreen', ['on' => true, 'label' => 'presenter']);
+Desktop::Call('window.setSize', ['width' => 800, 'height' => 600]);
+Desktop::Call('window.alwaysOnTop', ['on' => true]);
+Desktop::Call('window.minimize');
+Desktop::Call('window.focus', ['label' => 'main']);
+$info = Desktop::Call('app.info');   // id, name, version, dev, data, cache, app, home, downloads, origin, launcher
+```
+
+The full list is in the [command reference](chapter desktop-command-reference).
+
+## Errors
+
+Anything that goes wrong throws `DesktopException` with the launcher's reason: not running in phpxe-desktop, an unknown window label, a file that doesn't exist. Calls wait for the answer for up to an hour (a dialog can stay open a long time).
+
+## How it reaches the window
+
+PHP and the launcher are separate programs. `Desktop` connects to the launcher's **control socket**, a private Unix socket only this user can open, and sends one JSON line with the command and this run's token; the launcher answers with one line. [How it works inside](chapter desktop-how-it-works) has the details.

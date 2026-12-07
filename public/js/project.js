@@ -61,6 +61,13 @@ stopBtn.addEventListener('click', async () => {
   stopBtn.disabled = false;
 });
 
+// The assistant ran or stopped this app.
+window.addEventListener('xe:run', (e) => {
+  if (e.detail.p !== p) return;
+  runningId = e.detail.job || '';
+  showRunning();
+});
+
 if (runningId) watchJob(runningId, { onDone: () => { runningId = ''; showRunning(); } }).then(() => {});
 
 async function job(url, body, reloadAfter = true) {

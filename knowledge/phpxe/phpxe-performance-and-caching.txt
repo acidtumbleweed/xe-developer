@@ -1,0 +1,66 @@
+# Performance and caching
+
+Benchmarks against Twig, Blade, Latte and Smarty, why phpxe is fast, where to keep compiled pages, and the settings that matter.
+
+phpxe is built to be fast without tuning: compile once, then run straight-line PHP on every request. This chapter has the measurements, explains where the time goes, and lists the few settings that matter.
+
+## The numbers
+
+Three pages, rendered by each engine to identical HTML, on one 4-core cloud VM with PHP 8.3, opcache on. Times are per request in microseconds (lower is better), building a fresh engine each time as a PHP-FPM request would.
+
+| Page | **phpxe** | plain PHP | Twig | Blade | Latte | Smarty |
+|---|---|---|---|---|---|---|
+| hello: a heading, two values, a 5-link nav | **6.7** | 2.2 | 18.3 | 16.8 | 41.0 | 23.4 |
+| blog: layout, sidebar, 20 component cards | **83** | 52 | 168 | 220 | 192 | 190 |
+| table: 1,000 rows × 10 escaped cells | **1,385** | 1,472 | 3,408 | 6,752 | 2,420 | 3,953 |
+
+Over HTTP (nginx + PHP-FPM, 4 workers), the blog page serves **11,028 requests a second** with phpxe against 6,873 for Twig and 6,964 for Latte; median latency 0.69 ms against Twig's 1.08 ms.
+
+Compiling the blog page from scratch takes 1.9 ms (Twig 4.8, Blade 10), which matters for applications that compile on the fly.
+
+The full method, raw results and how to reproduce them are in `docs/BENCHMARKS.md` in the phpxe repository. Shared hardware varies by ±20–30% between runs; compare ratios, not absolute numbers.
+
+## Why it's fast
+
+The `native` format compiles each template to a PHP function:
+
+- fixed markup is one string, written with a single `echo` per run of text;
+- loop variables are PHP local variables, resolved at compile time instead of looked up by name;
+- array indexes take an `isset()` fast path;
+- escaping is inlined for strings and integers;
+- a component's children and slots are closures over the caller's variables, which keeps lexical scope without tracking it at runtime.
+
+Other engines still do some of this per request: attribute-access helpers, view factories and events, template objects.
+
+## Where to keep compiled pages
+
+The same blog page, loaded per request from different stores (µs to load the page and its two components):
+
+| Store | Load |
+|---|---|
+| **Native files + opcache** (the default) | **5.8** |
+| `--format=php` + opcache | 18 |
+| APCu | 25 |
+| `.pxe` files on disk | 75 |
+| Memcached | 178 |
+| Redis | 212 |
+
+**Keep compiled pages as files and let opcache cache them.** Memcached and Redis are the slowest places to keep templates: every load is a network round trip plus rebuilding objects. Use them for data that changes at runtime (query results, sessions), not for compiled code. A native assembly can't even go into them (or APCu); it contains a closure, and doesn't need to: a loader with an APCu prefix simply skips APCu for native builds.
+
+## Settings that matter
+
+**Turn opcache on.** It's on by default in most PHP-FPM setups. Check with `php -i | grep opcache.enable` (the CLI has its own setting, `opcache.enable_cli`).
+
+**Production can skip file checks.** With `opcache.validate_timestamps=0`, PHP never checks whether a file changed. Then after deploying a new build, reload PHP-FPM (`sudo systemctl reload php8.3-fpm`) or call `opcache_reset()`, or the old pages keep running.
+
+**One loader per request.** It remembers loaded assemblies, so each component is loaded once per page however often it appears.
+
+**Optimize Composer's autoloader** on the server: `composer install --no-dev --optimize-autoloader`.
+
+## What's usually slower than the template
+
+Benchmarks measure rendering alone. In a real application, routing, database queries and framework start-up usually take most of the time. A fast template layer matters most on high-traffic pages. Beyond that:
+
+- **Load only what the page shows.** Twenty post cards need twenty titles, not twenty full posts.
+- **Cache whole pages** when they're the same for everyone: `Render()` returns a string you can store.
+- **Don't do work in `__toString()` or `__get()`**: templates may call them more often than you think.

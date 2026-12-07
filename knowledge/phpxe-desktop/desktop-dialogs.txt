@@ -1,0 +1,97 @@
+# Dialogs, notifications and the clipboard
+
+Open, save, folder and message dialogs from PHP or JavaScript, filters and starting folders, notifications, and copying and pasting.
+
+Native dialogs, notifications and the clipboard, from PHP or from JavaScript. They're the system's own (GTK on Linux), so they look like every other app's and know the user's folders and bookmarks.
+
+## Choosing files and folders
+
+| | PHP | JavaScript |
+|---|---|---|
+| One file | `Desktop::OpenFile($o)` → path or `null` | `phpxe.dialog.open(o)` → `[path]` or `[]` |
+| Several | `Desktop::OpenFiles($o)` → `[paths]` | `phpxe.dialog.open({multiple: true, …})` |
+| A folder | `Desktop::OpenFolder($o)` → path or `null` | `phpxe.dialog.open({directory: true})` |
+| Where to save | `Desktop::SaveFile($o)` → path or `null` | `phpxe.dialog.save(o)` → path or `null` |
+
+Options (all optional):
+
+| Option | |
+|---|---|
+| `title` | The dialog's title. |
+| `path` | The folder it opens in. |
+| `filters` | Which files it offers: `[{name: 'Images', extensions: ['png', 'jpg', 'webp']}, {name: 'All files', extensions: ['*']}]`. The first filter is selected. |
+| `name` | Save only: the suggested file name. |
+
+```php
+$folder = Desktop::OpenFolder(['title' => 'Where are your photos?', 'path' => getenv('HOME') . '/Pictures']);
+if ($folder !== null) {
+    foreach (glob($folder . '/*.{jpg,png}', GLOB_BRACE) as $photo) { /* … */ }
+}
+```
+
+**A Save dialog doesn't write anything.** It asks the system's usual "replace it?" question when the file exists, then gives you the path to write.
+
+### From PHP or from JavaScript?
+
+- **From PHP** when PHP will read or write the file. The path never passes through the page, and the code is one place.
+- **From JavaScript** when the page wants to show the choice before doing anything, or the work is in the page. Remember that PHP must check any path a page sends it.
+
+## Message boxes
+
+```php
+if (Desktop::Message('Delete 3 notes?', ['title' => 'Delete', 'kind' => 'warning', 'buttons' => 'yesno'])) {
+    // Yes
+}
+```
+
+```js
+if (await phpxe.dialog.message('Delete 3 notes?', { kind: 'warning', buttons: 'yesno' })) { /* Yes */ }
+```
+
+| Option | Values |
+|---|---|
+| `kind` | `info` (default), `warning`, `error`: the icon. |
+| `buttons` | `ok` (default), `okcancel`, `yesno`. |
+| `title` | Default: the app's name. |
+
+It returns `true` for OK and Yes, `false` for Cancel and No.
+
+> **Tip:** Don't overdo them. A message box stops everything. For "Saved." a line on the page or a notification is kinder. Keep message boxes for questions that need an answer.
+
+## Notifications
+
+```php
+Desktop::Notify('Export finished', '412 notes in notes.zip');
+```
+
+```js
+await phpxe.notify('Export finished', '412 notes in notes.zip');
+```
+
+They show under the app's name, through the desktop's notification service (the same one every app uses on GNOME, KDE and others). If the user has turned notifications off for apps, nothing shows. Don't put anything essential *only* in a notification.
+
+## The clipboard
+
+```php
+Desktop::SetClipboard($shareLink);
+$pasted = Desktop::GetClipboard();
+```
+
+```js
+await phpxe.clipboard.write(text);
+const text = await phpxe.clipboard.read();
+```
+
+Text only, for now. In a page, the browser's own `navigator.clipboard` also works for writing during a click. `phpxe.clipboard` works any time, with no permission prompt.
+
+The app keeps what it copied available even if the window that copied it closes, for as long as the app runs (on X11, the clipboard belongs to the program that copied).
+
+## Opening things outside the app
+
+```php
+Desktop::OpenExternal('https://example.com');            // the browser
+Desktop::OpenExternal('mailto:support@example.com');      // the mail app
+Desktop::OpenExternal($path);                             // a file in its usual app; a folder in the file manager
+```
+
+Pages can do the first two (`phpxe.shell.open`). Only PHP can open files and folders.

@@ -462,6 +462,33 @@ qs('[data-palette]').addEventListener('click', (e) => {
 
 // endregion
 
+// The assistant changed or deleted files of this app, or asks to open one.
+window.addEventListener('xe:files-changed', async (e) => {
+  if (e.detail.p !== p) return;
+  await loadTree();
+  for (const path of e.detail.paths) {
+    const f = files.get(path);
+    if (!f) continue;
+    if (e.detail.deleted) {
+      if (!isDirty(f)) closeFile(path);
+      else toast(`${path} was deleted; your unsaved copy is still open.`, 'error');
+      continue;
+    }
+    if (isDirty(f)) { toast(`${path} was changed by the assistant: your unsaved changes are still here, and saving now would replace its version.`, 'error'); continue; }
+    try {
+      const data = await get(`/api/file?p=${encodeURIComponent(p)}&f=${encodeURIComponent(path)}`);
+      const cursor = f === current ? cm.getCursor() : null;
+      f.doc.setValue(data.content);
+      f.mtime = data.mtime;
+      f.clean = f.doc.changeGeneration();
+      if (cursor) cm.setCursor(cursor);
+    } catch (err) { toast(err.message, 'error'); }
+  }
+  if (e.detail.check) showCheck(e.detail.check);
+  renderTabs();
+});
+window.addEventListener('xe:open-file', (e) => { if (e.detail.p === p) openFile(e.detail.f); });
+
 renderPalette();
 await loadTree();
 const remembered = load(openKey, { files: [], current: null });

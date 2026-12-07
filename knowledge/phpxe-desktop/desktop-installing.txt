@@ -1,0 +1,102 @@
+# Installing and uninstalling
+
+--install for you or for everyone, what it adds, the first-run offer, hooks, --where, and removing it cleanly.
+
+A built app is a file you can run from anywhere. **Installing** it adds it to the computer like any other application: a menu entry with its icon, a command in the terminal, and its file types. There's no separate installer: the file installs itself.
+
+## For you
+
+```bash
+./to-do --install
+```
+
+| What | Where |
+|---|---|
+| The app (a copy of the file) | `~/.local/share/phpxe-desktop/apps/<id>/<command>` |
+| A command | `~/.local/bin/<command>` (a link to it) |
+| The menu entry | `~/.local/share/applications/<id>.desktop` |
+| The icon | `~/.local/share/icons/hicolor/<size>/apps/<id>.png` (or `scalable/…svg`) |
+| File types | `~/.local/share/mime/packages/<id>.xml` |
+| What was added | `~/.local/share/phpxe-desktop/apps/<id>/installed.json` |
+
+Then it refreshes the system's menu, icon and file-type caches, so the app appears straight away.
+
+## For everyone
+
+```bash
+sudo ./to-do --install --system
+```
+
+The same, in system places: `/opt/phpxe-desktop/<id>/`, `/usr/local/bin/`, `/usr/local/share/applications/` and so on. Every user on the computer gets it in their menu. (Their data folders are still their own.)
+
+## Uninstalling
+
+```bash
+to-do --uninstall            # or ./to-do --uninstall, or the installed copy's path
+to-do --uninstall --purge    # also deletes its data and cache
+sudo to-do --uninstall --system
+```
+
+It removes **exactly** the files listed in `installed.json`, nothing more. The user's data stays unless they `--purge`.
+
+## Asking on the first run
+
+```json
+"install": { "prompt": true }
+```
+
+With `prompt`, the first time someone runs the file and it isn't installed, a dialog asks: *"Install To-do? Add To-do to your applications, so you can start it from the menu like any other app?"*
+
+- **Yes** installs it for them, then the app starts.
+- **No** is remembered (a marker in the data folder), so it never asks again.
+
+## Updating
+
+Run `--install` from a newer file and it replaces the installed copy. The menu entry and data stay. [New versions](chapter desktop-versions) explains what changes.
+
+## Where is everything?
+
+```bash
+to-do --where
+```
+
+```
+data:  /home/you/.local/share/com.yourname.todo
+cache: /home/you/.cache/com.yourname.todo
+app:   /home/you/.cache/com.yourname.todo/versions/1f0c2a9b8e7d6c5b/app
+installed: /home/you/.local/share/phpxe-desktop/apps/com.yourname.todo/to-do (for you)
+```
+
+## Hooks
+
+An app can run a PHP script of its own just after installing or just before uninstalling:
+
+```json
+"install": { "afterInstall": "hooks/installed.php", "beforeUninstall": "hooks/uninstalling.php" }
+```
+
+The script runs with the app's PHP, from the app's folder, with the app's environment (`PHPXE_DATA`, your `env` values …), plus `PHPXE_HOOK` (`after install` or `before uninstall`). `PHPXE_DESKTOP` is `0` there: there's no window, so `Desktop` dialogs aren't available.
+
+```php
+<?php
+// hooks/installed.php: seed the database with an example list
+require __DIR__ . '/../vendor/autoload.php';
+$tasks = new App\Tasks(getenv('PHPXE_DATA') . '/tasks.sqlite');
+if ($tasks->All() === []) {
+    $tasks->Add('Try ticking this off');
+}
+```
+
+A failing hook prints a warning and the install or uninstall carries on.
+
+## Options every built app understands
+
+| Option | |
+|---|---|
+| `--install` | Install for you (`--system`: for everyone, with sudo). |
+| `--uninstall` | Remove the install (`--purge`: and the data and cache). |
+| `--where` | Where its data, cache and files are. |
+| `--version` | Its name and version. |
+| `--help` | Its description and these options. |
+
+Anything else is passed to the app (`Desktop::Args()`), such as files to open.

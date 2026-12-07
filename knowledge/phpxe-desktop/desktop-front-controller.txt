@@ -1,0 +1,104 @@
+# The front controller
+
+One PHP file answers every request: routing, forms, sessions, JSON for your JavaScript, errors, and keeping it organised as it grows.
+
+Every request your app's windows make, except for files in `public/`, goes to one PHP file: the **front controller** (`entry` in the manifest, `public/index.php` in the template). This chapter is about writing it well.
+
+## What reaches it
+
+Exactly what a web server would give it:
+
+- `$_SERVER['REQUEST_METHOD']`, `$_SERVER['REQUEST_URI']`, `$_GET`, `$_POST`, `$_FILES`, `$_COOKIE`;
+- `php://input` for JSON bodies;
+- `header()`, `http_response_code()`, `setcookie()`, sessions.
+
+phpxe-desktop's router has already checked that the request came from the app's own window (see [How it works inside](chapter desktop-how-it-works)), and that it isn't a file in `public/`. It sets `SCRIPT_NAME` to `/index.php` and `SCRIPT_FILENAME` to your entry, as Apache or nginx would.
+
+## Routing
+
+For a few routes, a `match` on method and path is clear and fast:
+
+```php
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+$method = $_SERVER['REQUEST_METHOD'];
+
+match (true) {
+    $method === 'GET' && $path === '/' => Pages::Home(),
+    $method === 'GET' && preg_match('#^/notes/(\d+)$#', $path, $m) === 1 => Pages::Note((int)$m[1]),
+    $method === 'POST' && $path === '/notes' => Actions::Create($_POST),
+    default => Pages::NotFound(),
+};
+```
+
+As it grows, move each route's work into classes in `src/`, and keep the front controller a list of routes. Any PHP router library works too.
+
+## Forms: post, redirect, get
+
+Change things with forms that `POST`, then **redirect** (303) to a page:
+
+```php
+if ($method === 'POST' && $path === '/notes') {
+    $id = $notes->Create($_POST['title'] ?? '');
+    $_SESSION['flash'] = 'Saved.';
+    header('Location: /notes/' . $id, true, 303);
+    exit;
+}
+```
+
+After a change the window shows a fresh `GET`, so reloading (F5 while developing), going back or a double click can't repeat it.
+
+**Sessions** work as on any site. phpxe-desktop's PHP keeps them in PHP's usual place for that run; they're for "what just happened" messages and the like, not for anything that must last. Lasting things go in the data folder.
+
+**CSRF:** only the app's own window can reach its server (every request needs this run's token), so another website can't post to your app. A token in your forms does no harm if the same code also runs on a real server.
+
+## JSON for your JavaScript
+
+For things that don't need a whole page, answer JSON and call it with `fetch`:
+
+```php
+if ($path === '/api/tasks') {
+    header('Content-Type: application/json');
+    echo json_encode($tasks->All());
+    exit;
+}
+if ($path === '/api/tasks' && $method === 'POST') {
+    $body = json_decode(file_get_contents('php://input'), true) ?? [];
+    $tasks->Add($body['title'] ?? '');
+    http_response_code(204);
+    exit;
+}
+```
+
+```js
+const tasks = await (await fetch('/api/tasks')).json();
+await fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Call Sam' }) });
+```
+
+`fetch` sends the run's cookie automatically: same address, same window.
+
+## Long work
+
+PHP's server answers several requests at once (`php.workers`, 4 by default), so a slow request doesn't freeze the window. But a request that takes a minute still keeps the user waiting for that page. For long jobs:
+
+- start the job, answer at once, and let the page poll a `/status` URL; or
+- send updates with `Desktop::Emit()` while you work, and let the page listen with `phpxe.on()` ([Windows and events](chapter desktop-windows-events)).
+
+`set_time_limit(0)` lifts PHP's time limit for a request that really must run long.
+
+## Errors
+
+In a built app, PHP's output and errors go to the log, `~/.cache/<id>/logs/php.log` (while developing, to the terminal). Show the user something friendly and log the details:
+
+```php
+set_exception_handler(function (Throwable $e) {
+    error_log((string)$e);
+    http_response_code(500);
+    echo '<h1>Something went wrong</h1><p>' . htmlspecialchars($e->getMessage()) . '</p>';
+});
+```
+
+`Desktop::IsDev()` is true under `phpxe-desktop run`: show the full trace there and a short message in built apps.
+
+## Downloads
+
+Answer with a file and `Content-Disposition: attachment`, and the app saves it in the user's Downloads folder and shows a notification. Or ask where to save it with `Desktop::SaveFile()` and write it from PHP, as the [tutorial](chapter desktop-tutorial-desktop) does.

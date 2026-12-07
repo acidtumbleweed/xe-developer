@@ -1,0 +1,128 @@
+# Attributes, classes and spreads
+
+Values in attributes, conditional classes with class:name, and spreading a map as attributes with {...name}.
+
+Attributes take variables like text does, and phpxe adds two things to them: conditional classes with `class:name`, and attribute lists spread from a variable with `{...name}`.
+
+## Variables in attributes
+
+Any attribute value can mix fixed text and variables:
+
+```html
+<a href="/blog/{post[slug]}" class="post post-{post[type]}" data-id="{post[id]}">…</a>
+<button aria-expanded="{open}">Menu</button>
+```
+
+```html
+<a href="/blog/hello" class="post post-news" data-id="3">…</a>
+<button aria-expanded="false">Menu</button>
+```
+
+Values are escaped, and booleans print `true`/`false`, which is what `aria-*` attributes want.
+
+## Conditional classes: `class:name`
+
+`class:name="{cond}"` adds the class `name` when the condition holds:
+
+```html
+<li class="item" class:current="{item[active]}" class:muted="{item[hidden]}">{item[title]}</li>
+```
+
+```html
+<li class="item current">Home</li>
+```
+
+The classes are merged into the element's `class` attribute, after the classes written there (which may be variables, including a list: `class="{classes}"` with `['a', 'b']` prints `a b`). If there's no `class` attribute, one is made.
+
+The condition is written like an `<if>`, on one line:
+
+| Condition | True when |
+|---|---|
+| `"{a}"` | `a` is truthy |
+| `"not {a}"` | `a` is falsy or missing |
+| `"{a} eq {b}"` | `a` equals `b` |
+| `"{n} gt 3"` | `n` is greater than 3 (also `gte`, `lt`, `lte`) |
+| `"{section} eq blog"` | `section` is the text `blog` |
+
+```html
+<foreach collection="{menu}" as="item">
+  <a href="{item[url]}" class:is-active="{item[id]} eq {current}">{item[label]}</a>
+</foreach>
+```
+
+The condition has to start with a variable; otherwise:
+
+```
+class:b="x": the condition must start with a variable. Use "{a}", "not {a}" or "{a} eq {b}" (eq, gt, gte, lt, lte)
+```
+
+`class:` works on components too: the resulting classes reach the component as its `class` attribute.
+
+## Spreading attributes: `{...name}`
+
+`{...name}` in an element's attribute list writes out every entry of an array (or every public property of an object) as attributes:
+
+```php
+$context->Set('extra', [
+    'type' => 'checkbox',
+    'checked' => true,       // true: the bare attribute
+    'disabled' => false,     // false: left out
+    'data-note' => null,     // null: left out
+    'class' => ['a', 'b'],   // a list: joined with spaces
+    0 => 'ignored',          // numeric keys: skipped
+]);
+```
+
+```html
+<input name="agree" {...extra}>
+```
+
+```html
+<input name="agree" type="checkbox" checked class="a b">
+```
+
+Values are escaped like any other. The spread sits wherever you put it among the other attributes, and nothing removes duplicates: `<p class="z" {...extra}>` with a `class` in `extra` writes `class` twice (browsers keep the first). Inside components, `{...rest}` takes care of this for you; see [Passing attributes through](chapter phpxe-passing-attributes-through).
+
+Spreading something that isn't an array or object stops rendering:
+
+```
+{...a} must be an array or object to spread as attributes.
+```
+
+A spread only makes sense in an attribute list; anywhere else it's a compile error:
+
+```
+{...x} spreads attributes, so it can only be used in an element's attribute list, e.g. <button {...rest}>
+```
+
+## Names are fixed
+
+Attribute names and component names are written in the template; they can't come from a variable. On a component it's a compile error:
+
+```
+Component <x-card> can not have a dynamic attribute name ({t})
+```
+
+When the set of attributes changes from page to page, build them in PHP and spread them.
+
+### A tag name from a variable
+
+The one name that can come from a variable is an HTML element's tag, when the element has attributes:
+
+```html
+<{tag} class="title">Hello</{tag}>
+```
+
+```php
+$context->Set('tag', $level === 1 ? 'h1' : 'h2');
+```
+
+The value must be a plain tag name: letters and digits, starting with a letter, with single hyphens between (`h2`, `section`, `my-widget`). Anything else, such as `h2 onclick=x` or a value with a quote or `>`, stops the page with an error, so a value can never add attributes or markup through the name:
+
+```
+<{...}> needs a tag name such as "h2" or "section", got "h2 onclick=x".
+```
+
+Without attributes, `<{tag}>` isn't an element at all: it prints the variable, the same as `{tag}`.
+
+Next part: [Template components](chapter phpxe-template-components).
