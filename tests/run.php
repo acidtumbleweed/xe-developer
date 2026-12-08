@@ -316,6 +316,15 @@ test('A job runs its steps and records how it ended', function () use ($tmp) {
     check(str_contains($job['log'], 'hi'), 'no output');
     same('ok', file_get_contents("$tmp/written.txt"));
 
+    // A new site's steps write into folders nothing made yet (pages/, public/): the write step makes them.
+    $site = "$tmp/new-site";
+    $steps = array_values(array_filter(Projects::NewSteps('site', $site, 'My Site', '', null), fn($s) => isset($s['write'])));
+    $id = $jobs->Start('New site', $steps);
+    for ($i = 0; $i < 100 && $jobs->Get($id)['state'] === 'running'; $i++)
+        usleep(50000);
+    same('ok', $jobs->Get($id)['state'], $jobs->Get($id)['log']);
+    check(is_file("$site/pages/index.html") && is_file("$site/public/index.php") && is_file("$site/components/layout.html"), 'the template\'s files');
+
     $id = $jobs->Start('Fails', [['label' => 'false', 'argv' => ['false']], ['label' => 'never', 'argv' => ['echo', 'never']]]);
     for ($i = 0; $i < 100 && $jobs->Get($id)['state'] === 'running'; $i++)
         usleep(50000);

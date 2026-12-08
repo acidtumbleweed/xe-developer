@@ -28,8 +28,11 @@ foreach ($steps as $i => $step)
     // A file to write (e.g. a manifest into a folder an earlier step made).
     if (isset($step['write']))
     {
-        $ok = is_dir(dirname($step['write']['path'])) && file_put_contents($step['write']['path'], $step['write']['content']) !== false;
-        file_put_contents($log, $ok ? "Wrote {$step['write']['path']}\n" : "Couldn't write {$step['write']['path']}\n", FILE_APPEND);
+        // Its folder is made when it isn't there yet (a new site's pages/, public/…: no earlier step makes them).
+        $dir = dirname($step['write']['path']);
+        $ok = (is_dir($dir) || @mkdir($dir, 0775, true)) && @file_put_contents($step['write']['path'], $step['write']['content']) !== false;
+        $why = $ok ? '' : ': ' . preg_replace('/^\w+\(.*?\): /', '', error_get_last()['message'] ?? 'unknown error');
+        file_put_contents($log, $ok ? "Wrote {$step['write']['path']}\n" : "Couldn't write {$step['write']['path']}$why\n", FILE_APPEND);
         if (!$ok)
         {
             $finish(['code' => 1, 'step' => $i]);
