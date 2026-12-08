@@ -20,7 +20,11 @@ final class Projects
         'console' => ['label' => 'Command-line app', 'icon' => '⌨️', 'about' => 'Runs in a terminal: arguments in, text out, an exit code. No window (needs phpxe-desktop 0.4.0 or newer).'],
         'todo' => ['label' => 'To-do list', 'icon' => '✅', 'about' => 'The guide\'s to-do app: SQLite, forms, file dialogs and notifications.'],
         'xepress' => ['label' => 'xepress site', 'icon' => '📰', 'about' => 'The xepress CMS as a desktop app: articles, pages, themes and plugins, written on your own computer.'],
+        'site' => ['label' => 'phpxe website', 'icon' => '🌐', 'about' => 'A website for any PHP web server (not a desktop app): pages, a layout, a front controller. Runs here with PHP\'s own server.'],
     ];
+
+    /** Templates that make a website, not a desktop app: no id, no phpxe-desktop needed. */
+    public const SITE_TEMPLATES = ['site'];
 
     /** phpxe-desktop's first version with console apps (the `console` template, `kind`, `--`, build mode script). */
     public const CONSOLE_SINCE = '0.4.0';
@@ -47,13 +51,13 @@ final class Projects
             'about' => 'phpxe-desktop itself: the Rust launcher that runs and builds every app, and its PHP library.'],
     ];
 
-    /** What a folder holds, or null when it's neither an app (no phpxe-desktop.json) nor one of `SOURCES`. */
+    /** What a folder holds, or null when it's neither an app (phpxe-desktop.json), one of `SOURCES`, nor a phpxe site. */
     public static function Inspect(string $root): ?array
     {
         $root = rtrim($root, '/');
         $file = "$root/phpxe-desktop.json";
         if (!is_file($file))
-            return self::InspectSource($root);
+            return self::InspectSource($root) ?? self::InspectSite($root);
         $manifest = json_decode((string)file_get_contents($file), true);
         $problem = is_array($manifest) ? null : 'phpxe-desktop.json isn\'t valid JSON: ' . json_last_error_msg();
         $manifest = is_array($manifest) ? $manifest : [];
@@ -84,6 +88,66 @@ final class Projects
             'built' => self::Built($root, $manifest),
             'source' => false,
         ];
+    }
+
+    /**
+     * A **site**: a phpxe project for a web server, not a desktop app (no phpxe-desktop.json): its composer.json
+     * requires acidtumbleweed/phpxe (or it's xepress), or it has a phpxe.json. Run = PHP's own server on `SitePort`
+     * (`SiteArgv`), no Build; it can be made into a desktop app later (`MakeDesktop`).
+     */
+    public static function InspectSite(string $root): ?array
+    {
+        $composer = is_file("$root/composer.json") ? json_decode((string)file_get_contents("$root/composer.json"), true) : null;
+        $composer = is_array($composer) ? $composer : [];
+        $name = (string)($composer['name'] ?? '');
+        $xepress = $name === 'acidtumbleweed/xepress';
+        $requires = array_merge(array_keys((array)($composer['require'] ?? [])), array_keys((array)($composer['require-dev'] ?? [])));
+        if (!$xepress && !in_array('acidtumbleweed/phpxe', $requires, true) && !is_file("$root/phpxe.json"))
+            return null;
+        $docroot = is_dir("$root/public") ? 'public' : '.';
+        $router = is_file("$root/$docroot/index.php") ? ($docroot === '.' ? 'index.php' : "$docroot/index.php") : null;
+        return [
+            'path' => $root,
+            'folder' => basename($root),
+            'name' => is_string($composer['extra']['name'] ?? null) && trim($composer['extra']['name']) !== '' ? trim($composer['extra']['name']) // the template's
+                : ($xepress ? basename($root) : ($name !== '' && !str_starts_with($name, 'local/') ? $name : basename($root))),
+            'id' => $name,
+            'version' => (string)($composer['version'] ?? ''),
+            'description' => (string)($composer['description'] ?? ''),
+            'kind' => $xepress ? 'xepress' : 'site',
+            'console' => false,
+            'command' => basename($root),
+            'icon' => null,
+            'installed' => is_dir("$root/vendor"),
+            'phpxe' => is_file("$root/phpxe.json"),
+            'app' => $root,
+            'prepare' => null,
+            'manifest' => [],
+            'problem' => null,
+            'git' => is_dir("$root/.git"),
+            'built' => null,
+            'source' => false,
+            'site' => true,
+            'docroot' => $docroot,
+            'router' => $router,
+            'composerBuild' => isset($composer['scripts']['build']),
+        ];
+    }
+
+    /** A site's port: the one in its Run options, else one of its own (stable per folder, 8100–8899). */
+    public static function SitePort(string $root, array $runOptions = []): int
+    {
+        $port = (int)($runOptions['port'] ?? 0);
+        return $port > 0 ? $port : 8100 + crc32($root) % 800;
+    }
+
+    /** PHP's own server for a site: php -S 127.0.0.1:<port> -t <docroot> [<router>], run in its folder. */
+    public static function SiteArgv(array $project, int $port): array
+    {
+        $argv = [...Proc::AppPhp(), '-S', "127.0.0.1:$port", '-t', $project['docroot']];
+        if ($project['router'] !== null)
+            $argv[] = $project['router'];
+        return $argv;
     }
 
     /** A checkout of phpxe or phpxe-desktop (see `SOURCES`), else null. */
@@ -414,6 +478,9 @@ final class Projects
     {
         if ($project['kind'] === 'xepress')
             return [[...Proc::AppPhp(), 'bin/xepress', 'build']];
+        if (!empty($project['site']))
+            return !empty($project['composerBuild']) ? [['composer', 'build']]
+                : ($project['phpxe'] && is_dir("{$project['path']}/pages") ? [['vendor/bin/phpxe', 'build', 'pages', 'build', '--config=phpxe.json', '--format=php']] : []);
         $out = [];
         foreach ((array)($project['manifest']['dev']['run'] ?? []) as $cmd)
             if (is_string($cmd) && trim($cmd) !== '')
@@ -430,7 +497,7 @@ final class Projects
         $root = $project['app'] ?? $project['path'];
         $commands = self::BuildCommands($project);
         if ($commands === [])
-            return ['ok' => null, 'out' => 'This app has no build step (dev.run in phpxe-desktop.json).', 'errors' => []];
+            return ['ok' => null, 'out' => !empty($project['site']) ? 'This site has no build step (a "build" script in composer.json).' : 'This app has no build step (dev.run in phpxe-desktop.json).', 'errors' => []];
         if (!$project['installed'])
             return ['ok' => null, 'out' => ($project['prepare'] ?? null) !== null
                 ? "Its app folder isn't made yet: run {$project['prepare']} (Packages → Install)."
@@ -499,12 +566,13 @@ final class Projects
     {
         if (!isset(self::TEMPLATES[$template]))
             throw new \InvalidArgumentException('Pick a template.');
+        $site = in_array($template, self::SITE_TEMPLATES, true);
         if ($template === 'console' && $tool !== null && $toolVersion !== null && version_compare($toolVersion, self::CONSOLE_SINCE, '<'))
             throw new \InvalidArgumentException("Command-line apps need phpxe-desktop " . self::CONSOLE_SINCE . " or newer (you have $toolVersion): update it on Setup.");
         $name = trim($name);
         if ($name === '' || mb_strlen($name) > 60 || preg_match('/[\x00-\x1F"\\\\]/', $name))
             throw new \InvalidArgumentException('Give it a name (up to 60 characters, no quotes).');
-        if (!self::ValidId($id))
+        if (!$site && !self::ValidId($id))
             throw new \InvalidArgumentException('The id is reverse-DNS, like com.yourname.myapp (letters, digits, - and _ between dots).');
         if (!str_starts_with($folder, '/') || str_contains($folder, "\0") || preg_match('~(^|/)\.\.?(/|$)~', $folder))
             throw new \InvalidArgumentException('Choose where the app goes (a full path).');
@@ -517,6 +585,19 @@ final class Projects
         if (file_exists($folder) && (!is_dir($folder) || count(array_diff(scandir($folder), ['.', '..', '.git'])) > 0))
             throw new \InvalidArgumentException("$folder already has things in it: pick a new folder.");
 
+        if ($site)
+        {
+            if (Proc::Which('composer') === null)
+                throw new \InvalidArgumentException('A new site needs Composer: install it first (see Setup).');
+            $steps = [];
+            foreach (self::SiteFiles($name) as $rel => $content)
+                $steps[] = ['label' => "Write $rel", 'write' => ['path' => "$folder/$rel", 'content' => $content]];
+            return [
+                ...$steps,
+                ['label' => 'composer install', 'argv' => ['composer', 'install', '--no-progress'], 'cwd' => $folder],
+                ['label' => 'composer build', 'argv' => ['composer', 'build'], 'cwd' => $folder],
+            ];
+        }
         if ($template === 'xepress')
         {
             if (Proc::Which('git') === null)
@@ -535,6 +616,28 @@ final class Projects
         if ($tool === null)
             throw new \InvalidArgumentException('Install phpxe-desktop first (Setup).');
         return [['label' => "phpxe-desktop new ({$template})", 'argv' => [$tool, 'new', $folder, '--template', $template, '--name', $name, '--id', $id]]];
+    }
+
+    /**
+     * The "phpxe website" template's files for $name: templates/site.json (made from templates/site/ by
+     * bin/site-template.php), __NAME__ and __SLUG__ filled in. Names are checked by NewSteps (no quotes or backslashes);
+     * in HTML they're escaped, in JSON they're encoded.
+     */
+    public static function SiteFiles(string $name): array
+    {
+        $files = json_decode((string)file_get_contents(dirname(__DIR__) . '/templates/site.json'), true);
+        $out = [];
+        foreach (is_array($files) ? $files : [] as $rel => $content)
+        {
+            $n = match (true) {
+                str_ends_with($rel, '.json') => substr(json_encode($name, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 1, -1),
+                str_ends_with($rel, '.html') => str_replace('{', '&#123;', htmlspecialchars($name, ENT_QUOTES)), // { would start a phpxe variable
+                str_ends_with($rel, '.php') => str_replace(['*/', "\n"], ['* /', ' '], $name),
+                default => $name,
+            };
+            $out[$rel] = str_replace(['__NAME__', '__SLUG__'], [$n, self::Slug($name)], (string)$content);
+        }
+        return $out;
     }
 
     /** phpxe-desktop.json for an xepress checkout (phpxe-desktop's examples/xepress, with your name and id). */
@@ -579,19 +682,42 @@ final class Projects
     {
         if (is_file("$root/phpxe-desktop.json"))
             throw new \InvalidArgumentException('It\'s an app already.');
-        $composer = is_file("$root/composer.json") ? (json_decode((string)file_get_contents("$root/composer.json"), true) ?: []) : [];
-        if (($composer['name'] ?? '') !== 'acidtumbleweed/xepress')
-            throw new \InvalidArgumentException('That folder has no phpxe-desktop.json. Pick an app\'s folder, or an xepress checkout to make into one.');
+        $site = self::InspectSite($root);
+        if ($site === null)
+            throw new \InvalidArgumentException('That folder has no phpxe-desktop.json. Pick an app\'s folder, or a phpxe site or xepress checkout to make into one.');
         if (!self::ValidId($id))
             throw new \InvalidArgumentException('The id is reverse-DNS, like com.yourname.myapp.');
-        file_put_contents("$root/phpxe-desktop.json", self::XepressManifest($name, $id));
+        $name = trim($name);
+        if ($name === '' || mb_strlen($name) > 60 || preg_match('/[\x00-\x1F"\\\\]/', $name))
+            throw new \InvalidArgumentException('Give it a name (up to 60 characters, no quotes).');
+        file_put_contents("$root/phpxe-desktop.json", $site['kind'] === 'xepress' ? self::XepressManifest($name, $id) : self::SiteManifest($site, $name, $id));
+    }
+
+    /** phpxe-desktop.json for a phpxe site: its docroot and front controller, its build step before builds and runs. */
+    public static function SiteManifest(array $site, string $name, string $id): string
+    {
+        $build = self::BuildCommands($site);
+        $line = $build ? implode(' ', $build[0]) : '';
+        $m = [
+            'id' => $id,
+            'name' => $name,
+            'version' => '0.1.0',
+            'description' => $site['description'] !== '' ? $site['description'] : "$name as a desktop app.",
+            'docroot' => $site['docroot'],
+            'entry' => $site['router'] ?? ($site['docroot'] === '.' ? 'index.php' : "{$site['docroot']}/index.php"),
+            'php' => ['version' => '>=8.2', 'extensions' => ['json']],
+            'window' => ['width' => 1100, 'height' => 760],
+            'build' => ['mode' => 'bundled', 'before' => $line !== '' ? [$line] : [], 'exclude' => ['*.md', 'tests/', 'pages/', 'composer.lock', 'storage/']],
+            'dev' => ['watch' => ['pages', 'components', 'src', 'public'], 'run' => $line !== '' ? [$line] : []],
+        ];
+        return json_encode($m, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
     }
 
     // endregion
 
     // region run and build options
 
-    public const RUN_DEFAULTS = ['runtime' => '', 'args' => ''];
+    public const RUN_DEFAULTS = ['runtime' => '', 'args' => '', 'port' => 0];
     public const BUILD_DEFAULTS = ['mode' => '', 'runtime' => '', 'out' => '', 'skipBefore' => false, 'install' => false, 'protect' => '', 'sign' => false];
     /** phpxe-desktop's build.protect ('' = as the app's phpxe-desktop.json says). */
     public const PROTECT = ['none', 'strip', 'pack'];
@@ -617,6 +743,7 @@ final class Projects
             'run' => [
                 'runtime' => self::RuntimeChoice((string)($run['runtime'] ?? '')),
                 'args' => trim((string)($run['args'] ?? '')),
+                'port' => (int)($run['port'] ?? 0),
             ],
             'build' => [
                 'mode' => in_array($build['mode'] ?? '', ['', ...self::Modes($project)], true) ? (string)($build['mode'] ?? '') : throw new \InvalidArgumentException(empty($project['console']) ? 'The mode is bundled or system.' : 'The mode is bundled, system or script.'),
@@ -628,6 +755,8 @@ final class Projects
                 'sign' => !empty($build['sign']),
             ],
         ];
+        if ($clean['run']['port'] !== 0 && ($clean['run']['port'] < 1024 || $clean['run']['port'] > 65535))
+            throw new \InvalidArgumentException('The port is 1024 to 65535 (or empty: one of its own).');
         if (strlen($clean['run']['args']) > 500)
             throw new \InvalidArgumentException('That\'s a lot of arguments.');
         Proc::Split($clean['run']['args']); // must split cleanly

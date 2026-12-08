@@ -8,8 +8,17 @@
     "start": "/",
     "php": {
         "version": ">=8.2",
-        "extensions": ["pdo_sqlite", "json", "mbstring", "openssl"],
-        "ini": { "memory_limit": "256M", "post_max_size": "16M", "max_execution_time": "120" },
+        "extensions": [
+            "pdo_sqlite",
+            "json",
+            "mbstring",
+            "openssl"
+        ],
+        "ini": {
+            "memory_limit": "256M",
+            "post_max_size": "16M",
+            "max_execution_time": "120"
+        },
         "workers": 8
     },
     "window": {
@@ -23,15 +32,33 @@
     "build": {
         "mode": "bundled",
         "protect": "pack",
-        "before": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"],
-        "exclude": ["*.md", "tests/", "pages/", "composer.lock", "storage/"]
+        "before": [
+            "vendor/bin/phpxe build pages build --config=phpxe.json --format=php"
+        ],
+        "exclude": [
+            "*.md",
+            "tests/",
+            "pages/",
+            "composer.lock",
+            "storage/",
+            "templates/site/"
+        ]
     },
     "dev": {
-        "watch": ["pages", "components", "src", "public"],
-        "run": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"]
+        "watch": [
+            "pages",
+            "components",
+            "src",
+            "public"
+        ],
+        "run": [
+            "vendor/bin/phpxe build pages build --config=phpxe.json --format=php"
+        ]
     },
     "install": {
         "prompt": true,
-        "categories": ["Development"]
+        "categories": [
+            "Development"
+        ]
     }
 }

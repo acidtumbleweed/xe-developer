@@ -127,7 +127,7 @@ function sidebar(Store $store, ?string $active, string $page): array
             'name' => $info['name'] ?? basename($p),
             'detail' => home_short($p),
             'url' => link_to('/project', ['p' => $p]),
-            'kind' => $info === null ? 'missing' : (!empty($info['source']) ? 'source' : (!empty($info['console']) ? 'console' : $info['kind'])),
+            'kind' => $info === null ? 'missing' : (!empty($info['source']) ? 'source' : (!empty($info['console']) ? 'console' : (!empty($info['site']) && $info['kind'] !== 'xepress' ? 'site' : $info['kind']))),
             'missing' => $info === null,
             'active' => $p === $active,
         ];
@@ -146,6 +146,10 @@ function project_view(array $project): array
         'description' => $project['description'],
         'kind' => $project['kind'],
         'isXepress' => $project['kind'] === 'xepress',
+        'site' => !empty($project['site']),
+        'docroot' => (string)($project['docroot'] ?? ''),
+        'router' => (string)($project['router'] ?? ''),
+        'suggestId' => 'com.example.' . str_replace('-', '', Projects::Slug($project['name'])),
         'source' => !empty($project['source']),
         'about' => (string)($project['about'] ?? ''),
         'console' => $project['console'],
@@ -254,6 +258,7 @@ try
             'plugins' => Plugins::Installed($project['path']),
             'manifest' => json_encode($project['manifest'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'running' => $running['id'] ?? '',
+            'siteUrl' => !empty($project['site']) ? 'http://127.0.0.1:' . Projects::SitePort($project['path'], Projects::Options($store, $project['path'])['run']) . '/' : '',
             'jobs' => $jobs->List($project['path'], 10),
             'desktop' => $desktop,
             'toolInstalled' => $tool->Path() !== null,
@@ -338,21 +343,32 @@ try
         $real = $p !== '' ? realpath($p) : false;
         if ($real === false || !is_dir($real))
             fail('That folder isn\'t there.');
-        if (!is_file("$real/phpxe-desktop.json") && Projects::InspectSource($real) === null)
+        if (Projects::Inspect($real) === null || !empty($b['make']))
         {
-            // An xepress checkout becomes an app when asked (make = name + id).
+            // A phpxe site or xepress checkout becomes an app when asked (make = name + id).
             if (!empty($b['make']))
                 Projects::MakeDesktop($real, (string)($b['name'] ?? basename($real)), (string)($b['id'] ?? ''));
             else
             {
                 $composer = json_decode((string)@file_get_contents("$real/composer.json"), true) ?: [];
-                json_out(['error' => 'That folder has no phpxe-desktop.json, so it isn\'t a phpxe-desktop app (or a checkout of phpxe or phpxe-desktop).',
-                    'canMake' => ($composer['name'] ?? '') === 'acidtumbleweed/xepress', 'path' => $real,
+                json_out(['error' => 'That folder isn\'t a phpxe-desktop app, a phpxe site (its composer.json requires acidtumbleweed/phpxe) or a checkout of phpxe or phpxe-desktop.',
+                    'canMake' => false, 'path' => $real,
                     'suggest' => ['name' => basename($real), 'id' => 'com.example.' . str_replace('-', '', Projects::Slug(basename($real)))]], 400);
             }
         }
         $store->AddProject($real);
         json_out(['ok' => true, 'url' => link_to('/project', ['p' => $real])]);
+    }
+
+    // A site becomes a desktop app too: phpxe-desktop.json written for its docroot, front controller and build step.
+    if ($method === 'POST' && $path === '/api/projects/make-desktop')
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        if (empty($project['site']))
+            fail('It\'s a desktop app already.');
+        Projects::MakeDesktop($project['path'], (string)($b['name'] ?? ''), (string)($b['id'] ?? ''));
+        json_out(['ok' => true]);
     }
 
     if ($method === 'POST' && $path === '/api/projects/remove')
@@ -367,7 +383,7 @@ try
         $folder = rtrim((string)($b['folder'] ?? ''), '/');
         $steps = Projects::NewSteps((string)($b['template'] ?? ''), $folder, (string)($b['name'] ?? ''), (string)($b['id'] ?? ''), $tool->Path(), $tool->Path() !== null ? $tool->Version() : null);
         $store->Set('new_parent', dirname($folder));
-        $title = 'New app: ' . trim((string)$b['name']);
+        $title = (in_array((string)($b['template'] ?? ''), Projects::SITE_TEMPLATES, true) ? 'New site: ' : 'New app: ') . trim((string)$b['name']);
         json_out(['job' => $jobs->Start($title, $steps, ['kind' => 'new', 'then' => ['add_project' => $folder]])]);
     }
 
@@ -378,6 +394,20 @@ try
         $kind = substr($path, strlen('/api/projects/'));
         if ($project['source'] && in_array($kind, ['run', 'build'], true))
             fail("{$project['name']} isn't an app: use its tasks.");
+        if ($kind === 'run' && !empty($project['site']))
+        {
+            $port = Projects::SitePort($root, Projects::Options($store, $root)['run']);
+            $url = "http://127.0.0.1:$port/";
+            if ($j = $jobs->Running('run', $root))
+                json_out(['job' => $j['id'], 'already' => true, 'url' => $url]);
+            if (!$project['installed'])
+                fail('Install its packages first (composer install).');
+            // Its templates are compiled first; then PHP's own server runs until Stop (xepress: clean addresses on).
+            $steps = [...Plugins::BuildSteps($project), ['label' => 'php -S 127.0.0.1:' . $port . " (open $url)", 'argv' => Projects::SiteArgv($project, $port), 'cwd' => $root]];
+            json_out(['job' => $jobs->Start("Serve {$project['name']}", $steps, ['kind' => 'run', 'project' => $root], $project['kind'] === 'xepress' ? ['PHPXE_REWRITE' => '1'] : []), 'url' => $url]);
+        }
+        if ($kind === 'build' && !empty($project['site']))
+            fail('A website isn\'t built into one file: upload it to a web server, or make it a desktop app first (Overview).');
         if ($kind === 'run')
         {
             if ($j = $jobs->Running('run', $root))
@@ -446,6 +476,9 @@ try
             'name' => $project['name'],
             'console' => $project['console'],
             'command' => $project['command'],
+            'port' => Projects::SitePort($project['path']),
+            'docroot' => (string)($project['docroot'] ?? ''),
+            'router' => (string)($project['router'] ?? ''),
             'protect' => (string)($project['manifest']['build']['protect'] ?? 'none'),
             'signing' => Signing::Info() + ['supported' => Signing::Supported($tool->Version()), 'since' => Signing::SINCE],
         ]);

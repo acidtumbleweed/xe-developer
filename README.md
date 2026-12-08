@@ -1,8 +1,8 @@
 # xe-developer
 
 A desktop app for making [phpxe-desktop](https://github.com/acidtumbleweed/phpxe-desktop) apps: install and update
-phpxe-desktop, start new apps (including [xepress](https://github.com/acidtumbleweed/xepress) sites), run and build
-them with the options you choose, bundle PHP into them, add plugins from a marketplace, edit components with syntax
+phpxe-desktop, start new apps (including [xepress](https://github.com/acidtumbleweed/xepress) sites) and plain phpxe
+websites, run and build them with the options you choose, bundle PHP into them, add plugins from a marketplace, edit components with syntax
 highlighting, use Git and GitHub, and work in a built-in terminal.
 
 It's a phpxe-desktop app itself (PHP + phpxe templates + plain JavaScript, no build step for the scripts).
@@ -71,10 +71,10 @@ xe-market checks against the public key in its listing.
 | Page | What it does |
 | --- | --- |
 | **Setup** | phpxe-desktop: installed version, newer releases, install / update / doctor; what else is needed (PHP, Composer, Git, gh) |
-| **New app** | A new app from a template (hello, command-line app, to-do, xepress site) in a folder you choose |
+| **New app or site** | A new app from a template (hello, command-line app, to-do, xepress site), or a phpxe website, in a folder you choose |
 | **Plugins** | The marketplace: every source's plugins, search, tags, which apps have each, Add / Remove per app; **Sources** tab |
 | **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
-| **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app is added to your list); one-click clones of phpxe and phpxe-desktop |
+| **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app or phpxe site is added to your list); one-click clones of phpxe and phpxe-desktop |
 | **An app** | Run ⚙ and Build ⚙ (with saved options), 🚀 Release (opens it in xe-deploy), Edit files, Doctor; tabs Overview, Git, Plugins, Manifest |
 | **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines |
 | **Your apps** (sidebar) | Each app's Git state as of its last fetch: ✓ up to date, ↓n out of date (to pull), ↑n not pushed, both = diverged, `local` = no remote branch, • = changes not committed (hover for details). ⟳ **Fetch all** asks every remote; ⇣ **Pull all** brings every app up to date, fast-forward only (one with commits of its own is left for its Git tab). One that fails doesn't stop the rest |
@@ -128,6 +128,18 @@ folder with a `phpxe-desktop.json`, an executable `bin/prepare.sh` and no `compo
 way: **Prepare** runs the script (where other apps have composer install), and Run, Build and the build check run it
 first so they always use what you've just edited, then work in `app/`. Builds still land in the app's own `dist/`.
 `app/` is left out of the file tree, since the script remakes it.
+
+### Websites (phpxe sites that aren't desktop apps)
+
+A folder without a `phpxe-desktop.json` whose `composer.json` requires `acidtumbleweed/phpxe` (or that has a
+`phpxe.json`, or is an xepress checkout) is a **site**: open it, clone it from GitHub or start one with the **phpxe
+website** template (pages, a layout component, `public/index.php` as the front controller, an Apache `.htaccess`;
+`templates/site/`, shipped as `templates/site.json`: rerun `php bin/site-template.php` after changing it). **▶ Serve**
+compiles its templates (its `composer build` script, else `vendor/bin/phpxe build`) and starts PHP's own server on
+`127.0.0.1` (a port of its own per folder, or the one in ⚙), serving `public/` through its `index.php`; **Open ↗**
+shows it in your browser. Edit files compiles on save as in apps. There's no Build or Manifest: a site goes to a web
+server as it is (deploy tools come later). **Also a desktop app?** on its Overview writes a `phpxe-desktop.json` for it
+(its docroot, front controller and build step), and it becomes an app on your list, still working on web servers.
 
 ### Working on phpxe and phpxe-desktop
 
@@ -203,7 +215,8 @@ To list a new plugin of ours: add it to `marketplace/plugins.json` and push.
 | `src/Jobs.php`, `bin/job.php` | Background jobs (installs, builds, clones…) with logs the page follows |
 | `src/Terminals.php`, `bin/term.php` | Terminals: a shell in a pseudo-terminal (`script`), output to a file, input from a file, resized with `stty` |
 | `src/Tool.php` | phpxe-desktop itself: version, releases, install/update |
-| `src/Projects.php` | Apps: files, templates, compile checks, Run/Build options |
+| `src/Projects.php` | Apps and sites: files, templates, compile checks, Run/Build options |
+| `templates/site/`, `bin/site-template.php` | The phpxe website template (made into `templates/site.json`, which the packed app carries) |
 | `src/Plugins.php`, `src/Marketplace.php` | Installed plugins; marketplace sources |
 | `src/Runtimes.php`, `bin/fetch-php.php` | PHP runtimes |
 | `src/Deploy.php` | xe-deploy: found where phpxe-desktop installs apps, started with an app's folder (🚀 Release) |

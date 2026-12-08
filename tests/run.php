@@ -200,6 +200,73 @@ test('phpxe and phpxe-desktop checkouts are projects of their own, with their ow
     same(false, Projects::Inspect("$tmp/cli")['source'], 'apps aren\'t sources');
 });
 
+test('phpxe sites: found by composer.json or phpxe.json, served by PHP\'s own server, made from the template', function () use ($tmp) {
+    $site = "$tmp/sites/blog";
+    @mkdir("$site/public", 0777, true);
+    file_put_contents("$site/composer.json", json_encode(['name' => 'local/blog', 'require' => ['acidtumbleweed/phpxe' => 'dev-main']]));
+    file_put_contents("$site/public/index.php", '<?php');
+    file_put_contents("$site/phpxe.json", '{}');
+    @mkdir("$site/pages", 0777, true);
+    $p = Projects::Inspect($site);
+    same(['site', true, 'public', 'public/index.php', 'blog'], [$p['kind'], $p['site'], $p['docroot'], $p['router'], $p['name']]);
+    $port = Projects::SitePort($site);
+    check($port >= 8100 && $port < 8900 && $port === Projects::SitePort($site), 'a stable port of its own');
+    same(9000, Projects::SitePort($site, ['port' => 9000]));
+    $argv = Projects::SiteArgv($p, 9000);
+    same(['-S', '127.0.0.1:9000', '-t', 'public', 'public/index.php'], array_slice($argv, -5));
+    same(['vendor/bin/phpxe', 'build', 'pages', 'build', '--config=phpxe.json', '--format=php'], Projects::BuildCommands($p)[0], 'no build script: phpxe itself');
+
+    // A plain folder with only phpxe.json is a site too; one without either isn't.
+    @mkdir("$tmp/sites/plain", 0777, true);
+    file_put_contents("$tmp/sites/plain/phpxe.json", '{}');
+    same(['site', '.', null], [Projects::Inspect("$tmp/sites/plain")['kind'], Projects::Inspect("$tmp/sites/plain")['docroot'], Projects::Inspect("$tmp/sites/plain")['router']]);
+    @mkdir("$tmp/sites/none", 0777, true);
+    file_put_contents("$tmp/sites/none/composer.json", json_encode(['name' => 'x/y', 'require' => ['php' => '>=8.2']]));
+    same(null, Projects::Inspect("$tmp/sites/none"));
+
+    // The port is checked.
+    $store = new Store("$tmp/store-sites.sqlite");
+    throws(fn() => Projects::SaveOptions($store, $p, ['run' => ['port' => 80]]), '1024 to 65535');
+    throws(fn() => Projects::SaveOptions($store, $p, ['run' => ['port' => 70000]]), '1024 to 65535');
+    same(8123, Projects::SaveOptions($store, $p, ['run' => ['port' => '8123']])['run']['port']);
+
+    // The template: templates/site.json is templates/site/ (bin/site-template.php), names escaped per file.
+    $files = Projects::SiteFiles('Ann\'s <b>{x}</b> & Co');
+    $dir = dirname(__DIR__) . '/templates/site';
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS));
+    $want = [];
+    foreach ($it as $f)
+        $want[] = substr($f->getPathname(), strlen($dir) + 1);
+    sort($want);
+    $got = array_keys($files);
+    sort($got);
+    same($want, $got, 'site.json is out of date: php bin/site-template.php');
+    check(str_contains($files['components/layout.html'], 'Ann&#039;s &lt;b&gt;&#123;x}&lt;/b&gt; &amp; Co'), 'escaped in HTML, { too');
+    same('local/ann-s-b-x-b-co', json_decode($files['composer.json'], true)['name'] ?? null);
+    same('Ann\'s <b>{x}</b> & Co: a website made with phpxe.', json_decode($files['composer.json'], true)['description']);
+    same('Ann\'s <b>{x}</b> & Co', json_decode($files['composer.json'], true)['extra']['name']);
+    check(!str_contains(implode('', $files), '__NAME__') && !str_contains(implode('', $files), '__SLUG__'));
+
+    if (Proc::Which('composer') !== null)
+    {
+        $steps = Projects::NewSteps('site', "$tmp/sites/new", 'My site', '', null);
+        same(['composer', 'install', '--no-progress'], $steps[count($steps) - 2]['argv']);
+        same(['composer', 'build'], $steps[count($steps) - 1]['argv']);
+        same("$tmp/sites/new/composer.json", array_values(array_filter($steps, fn($s) => isset($s['write']) && str_ends_with($s['write']['path'], 'composer.json')))[0]['write']['path']);
+        throws(fn() => Projects::NewSteps('site', "$tmp/sites/new", 'Bad "name"', '', null), 'no quotes');
+    }
+
+    // Also a desktop app: a manifest from its docroot and front controller.
+    throws(fn() => Projects::MakeDesktop($site, 'Blog', 'not an id'), 'reverse-DNS');
+    Projects::MakeDesktop($site, 'Blog', 'com.example.blog');
+    $m = json_decode(file_get_contents("$site/phpxe-desktop.json"), true);
+    same(['com.example.blog', 'public', 'public/index.php'], [$m['id'], $m['docroot'], $m['entry']]);
+    same(['vendor/bin/phpxe build pages build --config=phpxe.json --format=php'], $m['build']['before']);
+    same('app', Projects::Inspect($site)['kind'], 'now it\'s an app');
+    throws(fn() => Projects::MakeDesktop($site, 'Blog', 'com.example.blog'), 'already');
+    throws(fn() => Projects::MakeDesktop("$tmp/sites/none", 'X', 'com.example.x'), 'no phpxe-desktop.json');
+});
+
 test('Options are checked and saved (and can go into the manifest)', function () use ($tmp) {
     $store = new Store("$tmp/store.sqlite");
     file_put_contents("$tmp/app/phpxe-desktop.json", json_encode(['id' => 'com.example.app', 'name' => 'App']));

@@ -1,26 +1,27 @@
 <layout title="{project[name]} · xe-developer" script="project" page="project-page">
-<div class="app" data-project="{project[path]}" data-running="{running}" data-console="{project[console]}">
+<div class="app" data-project="{project[path]}" data-running="{running}" data-console="{project[console]}" data-site="{project[site]}" data-site-url="{siteUrl}">
     <sidebar sidebar="{sidebar}" />
     <main class="main">
         <header class="page-head project-head">
-            <span class="app-icon big"><if cond="{project[icon]}"><img src="{project[icon]}" alt=""><elseif cond="{project[isXepress]}" />📰<elseif cond="{project[console]}" />⌨️<else />▢</if></span>
+            <span class="app-icon big"><if cond="{project[icon]}"><img src="{project[icon]}" alt=""><elseif cond="{project[isXepress]}" />📰<elseif cond="{project[console]}" />⌨️<elseif cond="{project[site]}" />🌐<else />▢</if></span>
             <div class="project-title">
                 <h1>{project[name]} <if cond="{project[version]}"><span class="muted version">{project[version]}</span></if></h1>
-                <p class="muted"><code>{project[id]}</code> · <span title="{project[path]}">{project[short]}</span><if cond="{project[isXepress]}"> · xepress</if><if cond="{project[console]}"> · command-line app</if></p>
+                <p class="muted"><code>{project[id]}</code> · <span title="{project[path]}">{project[short]}</span><if cond="{project[isXepress]}"> · xepress</if><if cond="{project[console]}"> · command-line app</if><if cond="{project[site]}"> · website</if></p>
             </div>
             <div class="buttons">
                 <span class="split">
-                    <button type="button" class="primary" data-run hidden>▶ Run</button>
+                    <button type="button" class="primary" data-run hidden><if cond="{project[site]}">▶ Serve<else />▶ Run</if></button>
                     <button type="button" class="danger" data-stop hidden>■ Stop</button>
                     <button type="button" class="split-more" data-options="run" title="Run options">⚙</button>
                 </span>
-                <span class="split">
+                <if cond="{project[site]}"><button type="button" data-open-site hidden title="{siteUrl}">Open ↗</button></if>
+                <if not cond="{project[site]}"><span class="split">
                     <button type="button" data-build title="phpxe-desktop build: the whole app as one file">Build</button>
                     <button type="button" class="split-more" data-options="build" title="Build options">⚙</button>
-                </span>
+                </span></if>
                 <button type="button" data-deploy title="Release it with xe-deploy: version, tag, push, and GitHub's build">🚀 Release</button>
                 <a class="button" href="{project[editUrl]}">✎ Edit files</a>
-                <button type="button" data-doctor>Doctor</button>
+                <if not cond="{project[site]}"><button type="button" data-doctor>Doctor</button></if>
                 <if cond="{desktop}"><button type="button" data-open-folder title="Open its folder">📂</button></if>
             </div>
         </header>
@@ -38,21 +39,24 @@
                     </if>
                 </div>
             </if>
-            <if not cond="{toolInstalled}"><p class="note warn wide">Install phpxe-desktop on <a href="/">Setup</a> to run and build apps.</p></if>
+            <if not cond="{toolInstalled}"><if not cond="{project[site]}"><p class="note warn wide">Install phpxe-desktop on <a href="/">Setup</a> to run and build apps.</p></if></if>
 
             <nav class="tabs wide" role="tablist">
                 <button type="button" role="tab" data-tab="overview">Overview</button>
                 <button type="button" role="tab" data-tab="git">Git</button>
                 <if not cond="{project[console]}"><button type="button" role="tab" data-tab="plugins">Plugins</button></if>
-                <button type="button" role="tab" data-tab="manifest">Manifest</button>
+                <if not cond="{project[site]}"><button type="button" role="tab" data-tab="manifest">Manifest</button></if>
             </nav>
 
             <section class="tab-panel wide" data-panel="overview">
                 <div class="columns">
                     <section class="card">
                         <div class="card-head"><h2>About</h2></div>
-                        <if cond="{project[description]}"><p>{project[description]}</p><else /><p class="muted">No description in phpxe-desktop.json.</p></if>
-                        <if cond="{project[built]}">
+                        <if cond="{project[description]}"><p>{project[description]}</p><else /><p class="muted">No description in <if cond="{project[site]}">composer.json<else />phpxe-desktop.json</if>.</p></if>
+                        <if cond="{project[site]}">
+                            <p>A website: <strong>▶ Serve</strong> compiles its templates and starts PHP's own server on
+                                <a href="{siteUrl}" data-open-site-link>{siteUrl}</a> (the port is in ⚙), serving <code>{project[docroot]}/</code><if cond="{project[router]}"> through <code>{project[router]}</code></if>.</p>
+                        <elseif cond="{project[built]}" />
                             <p>Last build: <strong>{project[built][name]}</strong> ({project[built][sizeText]}, {project[built][when]})
                                 <if cond="{desktop}"><button type="button" class="link-button" data-open-folder="dist">Show it</button></if></p>
                         <else />
@@ -69,6 +73,18 @@
                         </div>
                     </section>
 
+                    <if cond="{project[site]}">
+                    <section class="card">
+                        <div class="card-head"><h2>Also a desktop app?</h2></div>
+                        <p class="muted small">The same pages can run in their own window, built into one file people install. This writes a
+                            <code>phpxe-desktop.json</code> for it (its docroot, front controller and build step); the site keeps working on web servers.</p>
+                        <form class="make-desktop" data-make-desktop>
+                            <label class="field"><span>Name</span><input type="text" name="name" value="{project[name]}" maxlength="60" required autocomplete="off"></label>
+                            <label class="field"><span>Id</span><input type="text" name="id" value="{project[suggestId]}" required autocomplete="off" spellcheck="false"></label>
+                            <button type="submit">Make it a desktop app</button>
+                        </form>
+                    </section>
+                    </if>
                     <if cond="{project[console]}">
                     <section class="card">
                         <div class="card-head"><h2>In a terminal</h2></div>
@@ -143,12 +159,19 @@
             <form method="dialog" data-options-form>
                 <div class="card-head"><h2 data-options-title>Options</h2><button type="button" class="icon-button" data-options-close title="Close">✕</button></div>
                 <div data-run-fields>
+                    <if cond="{project[site]}">
                     <label class="field">
+                        <span>Port</span>
+                        <input type="number" name="runPort" min="1024" max="65535" placeholder="its own">
+                        <span class="muted small">PHP's server listens on 127.0.0.1 only (this computer). Empty: a port of its own that stays the same.</span>
+                    </label>
+                    </if>
+                    <label class="field" data-app-only>
                         <span>PHP</span>
                         <select name="runRuntime" data-runtime-select></select>
                         <span class="muted small">Run normally uses this computer's PHP. Pick a bundling runtime to try the app with the exact PHP a build puts inside.</span>
                     </label>
-                    <label class="field">
+                    <label class="field" data-app-only>
                         <span>Arguments for the app</span>
                         <input type="text" name="runArgs" spellcheck="false" placeholder="--example value">
                         <span class="muted small"><if cond="{project[console]}">The command's arguments (<code>$argv</code>), as you'd type them after it.<else />Passed to the app (PHP reads them from <code>PHPXE_ARGS</code>).</if></span>

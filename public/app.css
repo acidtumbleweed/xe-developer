@@ -502,3 +502,7 @@ html.ai-open .app, html.ai-open .ide { margin-right: min(440px, 92vw); }
 .ai-input-bar .muted { flex: 1; }
 
 /* endregion */
+
+/* A site's "Also a desktop app?" form */
+.make-desktop { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.make-desktop .field { flex: 1; min-width: 160px; margin: 0; }

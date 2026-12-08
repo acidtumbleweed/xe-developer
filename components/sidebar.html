@@ -1,7 +1,7 @@
 <nav class="sidebar">
     <a class="brand" href="/"><img src="/icon.png" alt="" width="26" height="26"> xe-developer</a>
     <a class="nav-link" class:active="{sidebar[home]}" href="/"><span class="nav-icon" aria-hidden="true">⚙</span> Setup</a>
-    <a class="nav-link" class:active="{sidebar[new]}" href="/new"><span class="nav-icon" aria-hidden="true">＋</span> New app</a>
+    <a class="nav-link" class:active="{sidebar[new]}" href="/new"><span class="nav-icon" aria-hidden="true">＋</span> New app or site</a>
     <a class="nav-link" class:active="{sidebar[plugins]}" href="/plugins"><span class="nav-icon" aria-hidden="true">⧉</span> Plugins</a>
     <a class="nav-link" class:active="{sidebar[runtimes]}" href="/runtimes"><span class="nav-icon" aria-hidden="true">⬢</span> PHP runtimes</a>
     <a class="nav-link" class:active="{sidebar[github]}" href="/github"><span class="nav-icon" aria-hidden="true">⎇</span> GitHub</a>
@@ -17,7 +17,7 @@
         <foreach collection="{sidebar[apps]}" as="app">
             <li class="app-link" class:active="{app[active]}" class:missing="{app[missing]}">
                 <a href="{app[url]}" title="{app[path]}">
-                    <span class="nav-icon" aria-hidden="true"><if cond="{app[missing]}">?<elseif cond="{app[kind]}" eq="xepress" />📰<elseif cond="{app[kind]}" eq="console" />⌨️<elseif cond="{app[kind]}" eq="source" />⚒<else />▢</if></span>
+                    <span class="nav-icon" aria-hidden="true"><if cond="{app[missing]}">?<elseif cond="{app[kind]}" eq="xepress" />📰<elseif cond="{app[kind]}" eq="console" />⌨️<elseif cond="{app[kind]}" eq="source" />⚒<elseif cond="{app[kind]}" eq="site" />🌐<else />▢</if></span>
                     <span class="app-text"><span class="app-name">{app[name]}</span><span class="app-detail">{app[detail]}</span></span>
                     <span class="sync" data-sync="{app[path]}" hidden></span>
                 </a>

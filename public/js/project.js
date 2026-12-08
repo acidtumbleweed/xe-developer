@@ -6,6 +6,9 @@ import { runInTerminal } from './terminal.js';
 const root = qs('[data-project]');
 const p = root.dataset.project;
 const isConsole = !!root.dataset.console && root.dataset.console !== 'false';
+const isSite = root.dataset.site === '1';
+let siteUrl = root.dataset.siteUrl || '';
+const openSiteBtn = qs('[data-open-site]');
 const runBtn = qs('[data-run]');
 const stopBtn = qs('[data-stop]');
 let runningId = root.dataset.running || '';
@@ -30,7 +33,27 @@ showTab(tabs.some((t) => t.dataset.tab === load('xe-developer.tab', '')) ? load(
 function showRunning() {
   runBtn.hidden = !!runningId;
   stopBtn.hidden = !runningId;
+  if (openSiteBtn) openSiteBtn.hidden = !runningId;
 }
+
+/** A site in the browser: the desktop's own (phpxe-desktop opens other addresses there), else a new tab. */
+function openSite() {
+  if (window.phpxe?.shell) window.phpxe.shell.open(siteUrl).catch((err) => toast(err.message, 'error'));
+  else window.open(siteUrl, '_blank', 'noopener');
+}
+openSiteBtn?.addEventListener('click', openSite);
+qs('[data-open-site-link]')?.addEventListener('click', (e) => { e.preventDefault(); if (runningId) openSite(); else toast('Serve it first (▶ Serve).'); });
+qs('[data-make-desktop]')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  try {
+    await api('/api/projects/make-desktop', { p, name: f.name.value, id: f.id.value });
+    toast('It\'s a desktop app now: phpxe-desktop.json is written.');
+    setTimeout(() => location.reload(), 700);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
 showRunning();
 
 runBtn.addEventListener('click', async () => {
@@ -44,7 +67,10 @@ runBtn.addEventListener('click', async () => {
     }
     runningId = r.job;
     showRunning();
-    toast('It opens in its own window: it reloads when you save files, and F12 opens the inspector.');
+    if (r.url) {
+      siteUrl = r.url;
+      toast(`Serving at ${r.url}: Open ↗ shows it in your browser. Save a file and reload the page.`);
+    } else toast('It opens in its own window: it reloads when you save files, and F12 opens the inspector.');
     watchJob(r.job, { onDone: () => { runningId = ''; showRunning(); } });
   } catch (err) {
     toast(err.message, 'error');
@@ -80,8 +106,8 @@ async function job(url, body, reloadAfter = true) {
   }
 }
 
-qs('[data-build]').addEventListener('click', () => job('/api/projects/build', { p }));
-qs('[data-doctor]').addEventListener('click', () => job('/api/tool/doctor', { p }, false));
+qs('[data-build]')?.addEventListener('click', () => job('/api/projects/build', { p }));
+qs('[data-doctor]')?.addEventListener('click', () => job('/api/tool/doctor', { p }, false));
 qsa('[data-composer]').forEach((b) => b.addEventListener('click', () => job('/api/projects/' + b.dataset.composer, { p })));
 qs('[data-deploy]')?.addEventListener('click', async (e) => {
   e.target.disabled = true;
@@ -208,7 +234,10 @@ function preview() {
   const f = oform.elements;
   const quote = (x) => (/^[\w./=:@-]+$/.test(x) ? x : `'${x}'`);
   let cmd;
-  if (optionsFor === 'run') {
+  if (optionsFor === 'run' && isSite) {
+    cmd = ['php', '-S', `127.0.0.1:${f.runPort.value || optData.port}`, '-t', optData.docroot || '.'];
+    if (optData.router) cmd.push(optData.router);
+  } else if (optionsFor === 'run') {
     cmd = ['phpxe-desktop', 'run', '.'];
     if (f.runRuntime.value) cmd.push('--runtime', f.runRuntime.value);
     if (isConsole) cmd.push('--');
@@ -251,6 +280,8 @@ async function openOptions(kind) {
     sel.value = val;
   }
   f.runArgs.value = options.run.args;
+  if (f.runPort) f.runPort.value = options.run.port || '';
+  qsa('[data-app-only]', oform).forEach((el) => { el.hidden = isSite; });
   f.mode.value = options.build.mode;
   f.out.value = options.build.out;
   f.skipBefore.checked = options.build.skipBefore;
@@ -275,7 +306,7 @@ oform.addEventListener('submit', async (e) => {
   try {
     await api('/api/projects/options', {
       p,
-      run: { runtime: f.runRuntime.value, args: f.runArgs.value },
+      run: { runtime: f.runRuntime.value, args: f.runArgs.value, port: f.runPort ? Number(f.runPort.value || 0) : 0 },
       build: { mode: f.mode.value, runtime: f.buildRuntime.value, out: f.out.value, skipBefore: f.skipBefore.checked, install: f.install.checked, protect: f.protect.value, sign: f.sign.checked },
       saveToManifest: f.saveToManifest.checked,
     });

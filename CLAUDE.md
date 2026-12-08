@@ -41,6 +41,13 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   project's own dist/). Install = `PrepareStep()` (the page says Prepare); Run, Build and Check prepare first so edits
   reach app/. app/ is hidden from the file tree (edits there would be undone). Anything that runs a project's PHP uses
   `$project['app']`, never `path`.
+- **Sites** (`Projects::InspectSite`, `site` true, kind site | xepress): no phpxe-desktop.json; composer requires
+  acidtumbleweed/phpxe, or phpxe.json, or xepress. Run = a `serve` job (`Plugins::BuildSteps` + `SiteArgv`: php -S on
+  `SitePort` (stable per folder, or Run options `port`), -t docroot + its index.php) answering `url`; Build/Doctor/
+  Manifest don't apply (Build refuses). `MakeDesktop` writes phpxe-desktop.json (`SiteManifest`/`XepressManifest`;
+  POST /api/projects/make-desktop). Template `site` = templates/site/ → templates/site.json (`bin/site-template.php`;
+  build.exclude would strip pages/ and *.md from the folder itself), names filled in by `SiteFiles` (escaped per file
+  type; a test checks site.json matches the folder), its name in composer.json `extra.name`.
 - **Source projects** = phpxe / phpxe-desktop checkouts (`Projects::SOURCES` by composer name + a `needs` file;
   `InspectSource`, `source` true): page pages/source.html + source.js (tasks, Composer, Git, Release; no Run/Build/
   Plugins/Manifest/Check), tasks = `SourceTasks` (job steps; POST /api/projects/task, kind `task`). Run/build refuse

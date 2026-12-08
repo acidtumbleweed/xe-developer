@@ -1,0 +1,8 @@
+<layout title="Home" php="{php}">
+    <h1>Welcome to __NAME__</h1>
+    <p>This page is <code>pages/index.html</code>; the frame around it is <code>components/layout.html</code>.
+        Save a file and reload: xe-developer compiles the templates when you save.</p>
+    <if cond="{visits}">
+        <p class="note">Pages opened in this session: {visits}.</p>
+    </if>
+</layout>
