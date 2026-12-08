@@ -26,7 +26,7 @@ final class Assistant
     ];
     public const READS = ['list_files', 'read_file', 'search_code', 'git_status', 'git_diff', 'git_log', 'list_components', 'check', 'docs'];
     public const COMMANDS = ['run_app', 'build_app', 'stop_app', 'check_app', 'open', 'fetch'];
-    public const CHANGES = ['write_file', 'delete_file', 'new_project', 'git_commit', 'git_pull', 'git_push', 'git_branch', 'install_packages'];
+    public const CHANGES = ['write_file', 'delete_file', 'new_project', 'git_commit', 'git_pull', 'git_push', 'git_branch', 'install_packages', 'add_package', 'clone_repo'];
     /** The libraries in knowledge/ (bin/knowledge.php), and `app` = the app's own README.md / CLAUDE.md. */
     public const DOCS = ['phpxe', 'phpxe-desktop', 'app'];
     public const KNOWLEDGE = __DIR__ . '/../knowledge';
@@ -470,6 +470,34 @@ final class Assistant
                 if (Projects::IsPrepared($root))
                     return $out + ['summary' => "Prepare $name's app folder (" . Projects::PREPARE . ': makes ' . Projects::PREPARED . '/ and installs its packages)'];
                 return is_file("$root/composer.json") ? $out + ['summary' => "Install $name's packages (composer install)"] : null;
+            case 'add_package':
+                try
+                {
+                    [$pkg, $constraint] = Projects::PackageArg($str('name', 120));
+                }
+                catch (\InvalidArgumentException)
+                {
+                    return null;
+                }
+                if (!is_file(($project['app'] ?? $root) . '/composer.json'))
+                    return null;
+                $dev = $str('query', 10) === 'dev';
+                $spec = $constraint !== '' ? "$pkg:$constraint" : $pkg;
+                return $out + ['name' => $spec, 'dev' => $dev,
+                    'summary' => "Add the Composer package $spec to $name" . ($dev ? ' (for development only)' : '') . " (composer require)"];
+            case 'clone_repo':
+                $ref = $str('query', 100);
+                try
+                {
+                    $url = Projects::RepoUrl($str('name', 300));
+                    Projects::CloneIntoSteps($root, $url, $path, $ref);
+                }
+                catch (\InvalidArgumentException)
+                {
+                    return null;
+                }
+                return $out + ['name' => $url, 'path' => $path, 'ref' => $ref,
+                    'summary' => "Clone $url into $name/$path" . ($ref !== '' ? " ($ref)" : '')];
             case 'write_file':
                 $full = $path !== '' ? Projects::Resolve($root, $path) : null;
                 $content = (string)($a['content'] ?? '');
@@ -750,7 +778,13 @@ final class Assistant
             . "com.example.notes, or \"\")}: templates are listed in the state. You can't write files into it in the same answer: "
             . "say what you'll do next once it exists.\n"
             . "- git_commit {project, message, files ([] = every change)}, git_pull, git_push, git_branch {project, name} (a new "
-            . "branch, switched to), install_packages {project} (composer install).\n\n"
+            . "branch, switched to), install_packages {project} (composer install).\n"
+            . "- add_package {project, name (a Composer package: \"vendor/package\", or with a constraint \"vendor/package:^1.2\"), "
+            . "query (\"dev\" = for development only, else \"\")}: composer require; only packages that exist on Packagist (or the "
+            . "app's own repositories) and fit its PHP. Prefer a package to copying a library's code into the app.\n"
+            . "- clone_repo {project, name (an https:// Git address, or owner/repo on GitHub), path (a NEW folder inside the "
+            . "app, like lib/parser), query (a branch or tag, or \"\")}: a shallow clone, e.g. to read a library's code or "
+            . "use it through a Composer path repository (then write_file composer.json's repositories + add_package).\n\n"
             . "Rules: read files before changing them and never invent paths, components or APIs. Match the app's own style "
             . "(indentation, naming, how its pages and components are laid out). Keep changes to what was asked; say in reply "
             . "what each change does. A good commit message says what changed and why in plain words. Never put passwords, keys "

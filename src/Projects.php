@@ -20,11 +20,12 @@ final class Projects
         'console' => ['label' => 'Command-line app', 'icon' => '⌨️', 'about' => 'Runs in a terminal: arguments in, text out, an exit code. No window (needs phpxe-desktop 0.4.0 or newer).'],
         'todo' => ['label' => 'To-do list', 'icon' => '✅', 'about' => 'The guide\'s to-do app: SQLite, forms, file dialogs and notifications.'],
         'xepress' => ['label' => 'xepress site', 'icon' => '📰', 'about' => 'The xepress CMS as a desktop app: articles, pages, themes and plugins, written on your own computer.'],
+        'xepress-site' => ['label' => 'xepress website', 'icon' => '🗞️', 'about' => 'The xepress CMS as a website for a web server (not a desktop app): Serve runs it here, its installer asks for the title and your account, then upload it to any PHP host.'],
         'site' => ['label' => 'phpxe website', 'icon' => '🌐', 'about' => 'A website for any PHP web server (not a desktop app): pages, a layout, a front controller. Runs here with PHP\'s own server.'],
     ];
 
     /** Templates that make a website, not a desktop app: no id, no phpxe-desktop needed. */
-    public const SITE_TEMPLATES = ['site'];
+    public const SITE_TEMPLATES = ['site', 'xepress-site'];
 
     /** phpxe-desktop's first version with console apps (the `console` template, `kind`, `--`, build mode script). */
     public const CONSOLE_SINCE = '0.4.0';
@@ -310,6 +311,65 @@ final class Projects
      * A relative path inside the app, made safe: no absolute paths, no "..", nothing inside SKIP folders. Returns the
      * full path (which needn't exist yet), or null.
      */
+    /**
+     * A Composer package to add: "vendor/name" or "vendor/name:constraint" (Composer's own name rules; a constraint of
+     * versions and operators only). Returns [name, constraint] or throws. Never an option (it can't start with -).
+     */
+    public static function PackageArg(string $spec): array
+    {
+        $spec = trim($spec);
+        [$name, $constraint] = array_pad(explode(':', $spec, 2), 2, '');
+        $name = strtolower(trim($name));
+        $constraint = trim($constraint);
+        if (!preg_match('#^[a-z0-9]([_.-]?[a-z0-9]+)*/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$#', $name))
+            throw new \InvalidArgumentException("\"$spec\" isn't a Composer package name (vendor/package, like monolog/monolog).");
+        if ($constraint !== '' && (strlen($constraint) > 60 || !preg_match('#^[\w.*^~<>=|!, @-]+$#', $constraint) || str_starts_with($constraint, '-')))
+            throw new \InvalidArgumentException("\"$constraint\" isn't a version constraint (like ^3.0).");
+        return [$name, $constraint];
+    }
+
+    /**
+     * A Git repository to clone into an app: an https:// address, or GitHub's owner/repo. Never a local path, ssh, or a
+     * transport like ext:: (git runs them as commands).
+     */
+    public static function RepoUrl(string $repo): string
+    {
+        $repo = trim($repo);
+        if (preg_match('#^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$#', $repo) && !str_contains($repo, '..'))
+            return 'https://github.com/' . preg_replace('#\.git$#', '', $repo) . '.git';
+        if (preg_match('#^https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9_.~/%-]+$#', $repo) && !str_contains($repo, '..'))
+            return $repo;
+        throw new \InvalidArgumentException("\"$repo\" isn't a repository to clone: an https:// address, or owner/repo on GitHub.");
+    }
+
+    /** The steps that clone $repo (RepoUrl) into $rel inside the app (a new folder), at $ref (a branch or tag; '' = default). */
+    public static function CloneIntoSteps(string $root, string $repo, string $rel, string $ref = ''): array
+    {
+        $url = self::RepoUrl($repo);
+        $dest = self::Resolve($root, $rel);
+        if ($dest === null)
+            throw new \InvalidArgumentException('Give it a folder inside the app (like lib/parser).');
+        if (file_exists($dest))
+            throw new \InvalidArgumentException(trim($rel, '/') . ' is already there: pick a new folder.');
+        if ($ref !== '' && (!preg_match('#^[\w][\w.\-/]*$#', $ref) || str_contains($ref, '..')))
+            throw new \InvalidArgumentException("\"$ref\" isn't a branch or tag name.");
+        $argv = ['git', 'clone', '--depth', '1', ...($ref !== '' ? ['--branch', $ref] : []), '--', $url, $dest];
+        return [['label' => "git clone $url → " . trim($rel, '/'), 'argv' => $argv, 'cwd' => $root]];
+    }
+
+    /** The steps that add a Composer package to the app (composer require [--dev]); the folder with vendor/ for prepared ones. */
+    public static function RequireSteps(array $project, string $spec, bool $dev): array
+    {
+        [$name, $constraint] = self::PackageArg($spec);
+        $dir = $project['app'] ?? $project['path'];
+        if (!is_file("$dir/composer.json"))
+            throw new \InvalidArgumentException("{$project['name']} has no composer.json.");
+        if (Proc::Which('composer') === null)
+            throw new \InvalidArgumentException('Adding a package needs Composer: install it first (see Setup).');
+        $arg = $constraint !== '' ? "$name:$constraint" : $name;
+        return [['label' => 'composer require ' . ($dev ? '--dev ' : '') . $arg, 'argv' => ['composer', 'require', ...($dev ? ['--dev'] : []), '--no-progress', '--', $arg], 'cwd' => $dir]];
+    }
+
     public static function Resolve(string $root, string $rel): ?string
     {
         $rel = trim(str_replace('\\', '/', $rel), '/');
@@ -585,6 +645,29 @@ final class Projects
         if (file_exists($folder) && (!is_dir($folder) || count(array_diff(scandir($folder), ['.', '..', '.git'])) > 0))
             throw new \InvalidArgumentException("$folder already has things in it: pick a new folder.");
 
+        if ($template === 'xepress-site' || $template === 'xepress')
+        {
+            if (Proc::Which('git') === null)
+                throw new \InvalidArgumentException('A new xepress ' . ($site ? 'site' : 'app') . ' needs Git: install it first (see Setup).');
+            if (Proc::Which('composer') === null)
+                throw new \InvalidArgumentException('A new xepress ' . ($site ? 'site' : 'app') . ' needs Composer: install it first (see Setup).');
+            $clone = file_exists($folder)
+                ? [['label' => 'Fetch xepress', 'argv' => ['git', 'clone', '--depth', '1', self::XEPRESS_REPO, '.'], 'cwd' => $folder]]
+                : [['label' => 'Fetch xepress', 'argv' => ['git', 'clone', '--depth', '1', self::XEPRESS_REPO, $folder]]];
+            $install = ['label' => 'composer install', 'argv' => ['composer', 'install', '--no-progress'], 'cwd' => $folder];
+            if ($site)
+                return [
+                    ...$clone,
+                    // xepress's own repository stays reachable for updates (git pull upstream main); origin is free for yours.
+                    ['label' => 'Keep xepress as "upstream"', 'argv' => ['git', 'remote', 'rename', 'origin', 'upstream'], 'cwd' => $folder],
+                    $install,
+                ];
+            return [
+                ...$clone,
+                ['label' => 'Make it a desktop app (phpxe-desktop.json)', 'write' => ['path' => "$folder/phpxe-desktop.json", 'content' => self::XepressManifest($name, $id)]],
+                $install,
+            ];
+        }
         if ($site)
         {
             if (Proc::Which('composer') === null)
@@ -596,21 +679,6 @@ final class Projects
                 ...$steps,
                 ['label' => 'composer install', 'argv' => ['composer', 'install', '--no-progress'], 'cwd' => $folder],
                 ['label' => 'composer build', 'argv' => ['composer', 'build'], 'cwd' => $folder],
-            ];
-        }
-        if ($template === 'xepress')
-        {
-            if (Proc::Which('git') === null)
-                throw new \InvalidArgumentException('A new xepress app needs Git: install it first (see Setup).');
-            if (Proc::Which('composer') === null)
-                throw new \InvalidArgumentException('A new xepress app needs Composer: install it first (see Setup).');
-            $clone = file_exists($folder)
-                ? [['label' => 'Fetch xepress', 'argv' => ['git', 'clone', '--depth', '1', self::XEPRESS_REPO, '.'], 'cwd' => $folder]]
-                : [['label' => 'Fetch xepress', 'argv' => ['git', 'clone', '--depth', '1', self::XEPRESS_REPO, $folder]]];
-            return [
-                ...$clone,
-                ['label' => 'Make it a desktop app (phpxe-desktop.json)', 'write' => ['path' => "$folder/phpxe-desktop.json", 'content' => self::XepressManifest($name, $id)]],
-                ['label' => 'composer install', 'argv' => ['composer', 'install', '--no-progress'], 'cwd' => $folder],
             ];
         }
         if ($tool === null)
@@ -717,7 +785,9 @@ final class Projects
 
     // region run and build options
 
-    public const RUN_DEFAULTS = ['runtime' => '', 'args' => '', 'port' => 0];
+    public const RUN_DEFAULTS = ['runtime' => '', 'args' => '', 'port' => 0, 'show' => 'window'];
+    /** What Serve shows once a site answers: a preview window (phpxe-desktop's browser window), the browser, nothing. */
+    public const SHOW = ['window', 'browser', 'none'];
     public const BUILD_DEFAULTS = ['mode' => '', 'runtime' => '', 'out' => '', 'skipBefore' => false, 'install' => false, 'protect' => '', 'sign' => false];
     /** phpxe-desktop's build.protect ('' = as the app's phpxe-desktop.json says). */
     public const PROTECT = ['none', 'strip', 'pack'];
@@ -744,6 +814,7 @@ final class Projects
                 'runtime' => self::RuntimeChoice((string)($run['runtime'] ?? '')),
                 'args' => trim((string)($run['args'] ?? '')),
                 'port' => (int)($run['port'] ?? 0),
+                'show' => in_array($run['show'] ?? 'window', self::SHOW, true) ? (string)($run['show'] ?? 'window') : throw new \InvalidArgumentException('Show it in a window, in the browser, or not at all.'),
             ],
             'build' => [
                 'mode' => in_array($build['mode'] ?? '', ['', ...self::Modes($project)], true) ? (string)($build['mode'] ?? '') : throw new \InvalidArgumentException(empty($project['console']) ? 'The mode is bundled or system.' : 'The mode is bundled, system or script.'),

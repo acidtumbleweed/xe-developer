@@ -321,6 +321,18 @@ async function carryOut(turn, a) {
         if (job.state === 'ok') return set(a, 'done', a.type === 'build_app' ? lastLines(job.log, 1) : '');
         return set(a, 'failed', lastLines(job.log), { fix: a.type === 'build_app' ? `Building ${a.app} failed:\n${String(job.log || '').slice(-3000)}\n\nWhat's wrong, and can you fix it?` : '' });
       }
+      case 'add_package':
+      case 'clone_repo': {
+        const r = a.type === 'add_package'
+          ? await api('/api/projects/require', { p, package: a.name, dev: !!a.dev })
+          : await api('/api/projects/clone-into', { p, repo: a.name, path: a.path, ref: a.ref || '' });
+        const job = await follow(r.job, a, p);
+        if (job.state === 'ok') {
+          window.dispatchEvent(new CustomEvent('xe:files-changed', { detail: { p } }));
+          return set(a, 'done', lastLines(job.log, 1));
+        }
+        return set(a, 'failed', lastLines(job.log), { fix: `${a.summary} failed:\n${String(job.log || '').slice(-3000)}\n\nWhat went wrong, and what should we do instead?` });
+      }
       case 'check_app': {
         const c = await api('/api/check', { p });
         if (c.ok === null) return set(a, 'skipped', c.out);

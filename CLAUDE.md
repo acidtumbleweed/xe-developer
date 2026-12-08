@@ -44,7 +44,11 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
 - **Sites** (`Projects::InspectSite`, `site` true, kind site | xepress): no phpxe-desktop.json; composer requires
   acidtumbleweed/phpxe, or phpxe.json, or xepress. Run = a `serve` job (`Plugins::BuildSteps` + `SiteArgv`: php -S on
   `SitePort` (stable per folder, or Run options `port`), -t docroot + its index.php) answering `url`; Build/Doctor/
-  Manifest don't apply (Build refuses). `MakeDesktop` writes phpxe-desktop.json (`SiteManifest`/`XepressManifest`;
+  Manifest don't apply (Build refuses). Run options `show` (`SHOW`: window | browser | none) = what project.js does
+  once the server answers (`showWhenUp`): `previewSite()` = phpxe-desktop's `window.open(url, {browser: true, label:
+  'site-<port>'})` (again = reload + focus; an older phpxe-desktop throws → the browser), `openSite()` = shell.open.
+  Template `xepress-site` (in `SITE_TEMPLATES`) = clone xepress, `git remote rename origin upstream`, composer install;
+  `xepress` = the same + phpxe-desktop.json. `MakeDesktop` writes phpxe-desktop.json (`SiteManifest`/`XepressManifest`;
   POST /api/projects/make-desktop). Template `site` = templates/site/ → templates/site.json (`bin/site-template.php`;
   build.exclude would strip pages/ and *.md from the folder itself), names filled in by `SiteFiles` (escaped per file
   type; a test checks site.json matches the folder), its name in composer.json `extra.name`.
@@ -66,7 +70,10 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   a copy of xe-agent's client.php: keep it identical; `AiError`), `MAX_STEPS` rounds: `READS` run here (`Read`),
   `COMMANDS` the page runs at once, `CHANGES` are proposals the page applies through the SAME endpoints as its buttons.
   Every action goes through `Clean()` (paths via `Projects::Resolve`, apps via `Project()`); the schema has no optional
-  fields. A new ability = a type in READS/COMMANDS/CHANGES + `Clean` + `Read` or a `carryOut` case + the `Rules()` text.
+  fields. `add_package` (`Projects::PackageArg`/`RequireSteps`,
+  POST /api/projects/require) and `clone_repo` (`RepoUrl`: https or owner/repo only, never ssh/ext::/paths;
+  `CloneIntoSteps` into a NEW folder via `Resolve`, `--` before the URL; POST /api/projects/clone-into) are changes the
+  person applies. A new ability = a type in READS/COMMANDS/CHANGES + `Clean` + `Read` or a `carryOut` case + the `Rules()` text.
   **Knowledge**: `System()` = `Rules()` + knowledge/foundation.txt (hand-written: how phpxe/phpxe-desktop apps are made
   and judged) + both READMEs: byte-stable (no dates, paths, apps: per-request facts go in the user message), sent with
   `cache` so xe-agent caches it. Guides' chapters = knowledge/<lib>/<slug>.txt + index.json, made by `bin/knowledge.php`

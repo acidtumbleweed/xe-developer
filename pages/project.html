@@ -1,5 +1,5 @@
 <layout title="{project[name]} · xe-developer" script="project" page="project-page">
-<div class="app" data-project="{project[path]}" data-running="{running}" data-console="{project[console]}" data-site="{project[site]}" data-site-url="{siteUrl}">
+<div class="app" data-project="{project[path]}" data-running="{running}" data-console="{project[console]}" data-site="{project[site]}" data-site-url="{siteUrl}" data-name="{project[name]}">
     <sidebar sidebar="{sidebar}" />
     <main class="main">
         <header class="page-head project-head">
@@ -14,7 +14,7 @@
                     <button type="button" class="danger" data-stop hidden>■ Stop</button>
                     <button type="button" class="split-more" data-options="run" title="Run options">⚙</button>
                 </span>
-                <if cond="{project[site]}"><button type="button" data-open-site hidden title="{siteUrl}">Open ↗</button></if>
+                <if cond="{project[site]}"><button type="button" data-preview-site hidden title="Show {siteUrl} in a window of its own">🗔 Preview</button><button type="button" data-open-site hidden title="Open {siteUrl} in your browser">Browser ↗</button></if>
                 <if not cond="{project[site]}"><span class="split">
                     <button type="button" data-build title="phpxe-desktop build: the whole app as one file">Build</button>
                     <button type="button" class="split-more" data-options="build" title="Build options">⚙</button>
@@ -164,6 +164,14 @@
                         <span>Port</span>
                         <input type="number" name="runPort" min="1024" max="65535" placeholder="its own">
                         <span class="muted small">PHP's server listens on 127.0.0.1 only (this computer). Empty: a port of its own that stays the same.</span>
+                    </label>
+                    <label class="field">
+                        <span>Once it's serving</span>
+                        <select name="runShow">
+                            <option value="window">Show it in a preview window</option>
+                            <option value="browser">Open it in your browser</option>
+                            <option value="none">Nothing (🗔 Preview and Browser ↗ are next to Stop)</option>
+                        </select>
                     </label>
                     </if>
                     <label class="field" data-app-only>

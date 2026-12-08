@@ -19,14 +19,16 @@ function update() {
   if (!folderTouched) folderIn.value = s;
   full.textContent = 'It goes in ' + parentIn.value.replace(/\/+$/, '') + '/' + folderIn.value;
   const template = form.elements.template.value;
-  const site = template === 'site';
+  const site = template === 'site' || template === 'xepress-site';
   qs('[data-xepress-note]').hidden = template !== 'xepress';
-  qs('[data-site-note]').hidden = !site;
+  qs('[data-xepress-site-note]').hidden = template !== 'xepress-site';
+  qs('[data-site-note]').hidden = template !== 'site';
   qs('[data-tool-note]').hidden = hasTool || template === 'xepress' || site;
   qs('[data-id-field]').hidden = site;
   idIn.required = !site;
   qs('[data-create]').textContent = site ? 'Create the site' : 'Create the app';
-  qs('[data-name-hint]').textContent = site ? 'The site\'s title: in its header, page titles and README.' : 'What the window, menus and the built file are called.';
+  qs('[data-name-hint]').textContent = template === 'xepress-site' ? 'The site\'s folder and its name here (the installer asks for the title people see).'
+    : site ? 'The site\'s title: in its header, page titles and README.' : 'What the window, menus and the built file are called.';
 }
 
 if (!form.elements.template.value) qsa('input[name=template]', form)[0].checked = true;
@@ -37,7 +39,7 @@ parentIn.addEventListener('input', update);
 qsa('input[name=template]', form).forEach((r) => r.addEventListener('change', () => {
   if (r.value === 'xepress' && nameIn.value === 'My App') { nameIn.value = 'My Site'; }
   else if (r.value === 'todo' && nameIn.value === 'My App') { nameIn.value = 'To-do'; }
-  else if (r.value === 'site' && nameIn.value === 'My App') { nameIn.value = 'My Website'; }
+  else if ((r.value === 'site' || r.value === 'xepress-site') && nameIn.value === 'My App') { nameIn.value = 'My Website'; }
   update();
 }));
 qs('[data-choose-parent]').addEventListener('click', async () => {

@@ -9,6 +9,7 @@ const isConsole = !!root.dataset.console && root.dataset.console !== 'false';
 const isSite = root.dataset.site === '1';
 let siteUrl = root.dataset.siteUrl || '';
 const openSiteBtn = qs('[data-open-site]');
+const previewSiteBtn = qs('[data-preview-site]');
 const runBtn = qs('[data-run]');
 const stopBtn = qs('[data-stop]');
 let runningId = root.dataset.running || '';
@@ -34,6 +35,7 @@ function showRunning() {
   runBtn.hidden = !!runningId;
   stopBtn.hidden = !runningId;
   if (openSiteBtn) openSiteBtn.hidden = !runningId;
+  if (previewSiteBtn) previewSiteBtn.hidden = !runningId;
 }
 
 /** A site in the browser: the desktop's own (phpxe-desktop opens other addresses there), else a new tab. */
@@ -42,6 +44,42 @@ function openSite() {
   else window.open(siteUrl, '_blank', 'noopener');
 }
 openSiteBtn?.addEventListener('click', openSite);
+
+/**
+ * A site in a preview window: phpxe-desktop's browser window (another site, no bridge), one per address; asked again =
+ * that window reloaded and brought forward. An older phpxe-desktop (no browser windows) or a browser tab: the browser.
+ */
+async function previewSite() {
+  const w = window.phpxe?.window;
+  if (!w) return openSite();
+  const label = 'site-' + (new URL(siteUrl).port || '80');
+  try {
+    if ((await w.list()).some((x) => x.label === label)) {
+      await w.reload({ label });
+      await w.focus({ label });
+      return;
+    }
+    await w.open(siteUrl, { browser: true, label, title: root.dataset.name || siteUrl, width: 1200, height: 820 });
+  } catch (err) {
+    toast('This phpxe-desktop can\'t show other sites in a window (0.5.11 or newer can): opening your browser.');
+    openSite();
+  }
+}
+previewSiteBtn?.addEventListener('click', previewSite);
+
+/** Waits for PHP's server to answer (up to ~6 s), then shows the site as the Run options say. */
+async function showWhenUp(show) {
+  if (show === 'none') return;
+  for (let i = 0; i < 40; i++) {
+    try {
+      await fetch(siteUrl, { mode: 'no-cors', cache: 'no-store' });
+      return show === 'browser' ? openSite() : previewSite();
+    } catch {
+      await new Promise((ok) => setTimeout(ok, 150));
+    }
+    if (!runningId) return;
+  }
+}
 qs('[data-open-site-link]')?.addEventListener('click', (e) => { e.preventDefault(); if (runningId) openSite(); else toast('Serve it first (▶ Serve).'); });
 qs('[data-make-desktop]')?.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -69,7 +107,8 @@ runBtn.addEventListener('click', async () => {
     showRunning();
     if (r.url) {
       siteUrl = r.url;
-      toast(`Serving at ${r.url}: Open ↗ shows it in your browser. Save a file and reload the page.`);
+      toast(`Serving at ${r.url}: 🗔 Preview shows it in a window, Browser ↗ in your browser. Save a file and reload the page.`);
+      showWhenUp(r.show || 'window');
     } else toast('It opens in its own window: it reloads when you save files, and F12 opens the inspector.');
     watchJob(r.job, { onDone: () => { runningId = ''; showRunning(); } });
   } catch (err) {
@@ -281,6 +320,7 @@ async function openOptions(kind) {
   }
   f.runArgs.value = options.run.args;
   if (f.runPort) f.runPort.value = options.run.port || '';
+  if (f.runShow) f.runShow.value = options.run.show || 'window';
   qsa('[data-app-only]', oform).forEach((el) => { el.hidden = isSite; });
   f.mode.value = options.build.mode;
   f.out.value = options.build.out;
@@ -306,7 +346,7 @@ oform.addEventListener('submit', async (e) => {
   try {
     await api('/api/projects/options', {
       p,
-      run: { runtime: f.runRuntime.value, args: f.runArgs.value, port: f.runPort ? Number(f.runPort.value || 0) : 0 },
+      run: { runtime: f.runRuntime.value, args: f.runArgs.value, port: f.runPort ? Number(f.runPort.value || 0) : 0, show: f.runShow ? f.runShow.value : 'window' },
       build: { mode: f.mode.value, runtime: f.buildRuntime.value, out: f.out.value, skipBefore: f.skipBefore.checked, install: f.install.checked, protect: f.protect.value, sign: f.sign.checked },
       saveToManifest: f.saveToManifest.checked,
     });

@@ -387,6 +387,26 @@ try
         json_out(['job' => $jobs->Start($title, $steps, ['kind' => 'new', 'then' => ['add_project' => $folder]])]);
     }
 
+    // A Composer package added to an app (Composer panel, the assistant's add_package).
+    if ($method === 'POST' && $path === '/api/projects/require')
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        if ($jobs->Running('composer', $project['path']))
+            fail('Composer is already busy with this app.');
+        $steps = Projects::RequireSteps($project, (string)($b['package'] ?? ''), !empty($b['dev']));
+        json_out(['job' => $jobs->Start("Add {$b['package']} to {$project['name']}", $steps, ['kind' => 'composer', 'project' => $project['path']])]);
+    }
+
+    // A Git repository cloned into a new folder of an app (the assistant's clone_repo).
+    if ($method === 'POST' && $path === '/api/projects/clone-into')
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        $steps = Projects::CloneIntoSteps($project['path'], (string)($b['repo'] ?? ''), (string)($b['path'] ?? ''), trim((string)($b['ref'] ?? '')));
+        json_out(['job' => $jobs->Start('Clone ' . trim((string)$b['repo']) . ' into ' . $project['name'], $steps, ['kind' => 'clone', 'project' => $project['path']], Git::ENV + ['GH_PROMPT_DISABLED' => '1'])]);
+    }
+
     if ($method === 'POST' && in_array($path, ['/api/projects/run', '/api/projects/build', '/api/projects/install', '/api/projects/update-packages'], true))
     {
         $project = project_at($store, body()['p'] ?? null);
@@ -396,15 +416,16 @@ try
             fail("{$project['name']} isn't an app: use its tasks.");
         if ($kind === 'run' && !empty($project['site']))
         {
-            $port = Projects::SitePort($root, Projects::Options($store, $root)['run']);
+            $runOptions = Projects::Options($store, $root)['run'];
+            $port = Projects::SitePort($root, $runOptions);
             $url = "http://127.0.0.1:$port/";
             if ($j = $jobs->Running('run', $root))
-                json_out(['job' => $j['id'], 'already' => true, 'url' => $url]);
+                json_out(['job' => $j['id'], 'already' => true, 'url' => $url, 'show' => $runOptions['show']]);
             if (!$project['installed'])
                 fail('Install its packages first (composer install).');
             // Its templates are compiled first; then PHP's own server runs until Stop (xepress: clean addresses on).
             $steps = [...Plugins::BuildSteps($project), ['label' => 'php -S 127.0.0.1:' . $port . " (open $url)", 'argv' => Projects::SiteArgv($project, $port), 'cwd' => $root]];
-            json_out(['job' => $jobs->Start("Serve {$project['name']}", $steps, ['kind' => 'run', 'project' => $root], $project['kind'] === 'xepress' ? ['PHPXE_REWRITE' => '1'] : []), 'url' => $url]);
+            json_out(['job' => $jobs->Start("Serve {$project['name']}", $steps, ['kind' => 'run', 'project' => $root], $project['kind'] === 'xepress' ? ['PHPXE_REWRITE' => '1'] : []), 'url' => $url, 'show' => $runOptions['show']]);
         }
         if ($kind === 'build' && !empty($project['site']))
             fail('A website isn\'t built into one file: upload it to a web server, or make it a desktop app first (Overview).');

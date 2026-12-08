@@ -71,7 +71,7 @@ xe-market checks against the public key in its listing.
 | Page | What it does |
 | --- | --- |
 | **Setup** | phpxe-desktop: installed version, newer releases, install / update / doctor; what else is needed (PHP, Composer, Git, gh) |
-| **New app or site** | A new app from a template (hello, command-line app, to-do, xepress site), or a phpxe website, in a folder you choose |
+| **New app or site** | A new app from a template (hello, command-line app, to-do, xepress site), or a website (phpxe or xepress), in a folder you choose |
 | **Plugins** | The marketplace: every source's plugins, search, tags, which apps have each, Add / Remove per app; **Sources** tab |
 | **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
 | **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app or phpxe site is added to your list); one-click clones of phpxe and phpxe-desktop |
@@ -94,7 +94,10 @@ xe-market checks against the public key in its listing.
   (files, components, Git changes) and the file open in the editor, and looks up what it needs by itself (reads and
   searches files, Git status/diffs/log, compiles the app to see errors, the phpxe and phpxe-desktop guides). It can
   run, build, stop, check and open things at once. **Changes wait for you**: writing or deleting files (with the diff),
-  a new app from a template, commits, pull, push, a new branch, composer install, each with **Apply** or **Apply all**.
+  a new app from a template, commits, pull, push, a new branch, composer install, **adding a Composer package**
+  (`composer require`, `vendor/package[:constraint]`, optionally for development only) and **cloning a repository into
+  a new folder of the app** (https:// or GitHub's owner/repo, a branch or tag; e.g. to read a library or use it as a
+  Composer path repository), each with **Apply** or **Apply all**.
   After a template change the app is compiled; if it fails, **Ask to fix it** sends the errors back.
 - **It knows phpxe and phpxe-desktop**: every request carries `knowledge/foundation.txt` (how these apps are made and
   what good choices look like in them) and both READMEs, and its `docs` look-up searches both full guides (phpxe's 35
@@ -136,8 +139,14 @@ A folder without a `phpxe-desktop.json` whose `composer.json` requires `acidtumb
 website** template (pages, a layout component, `public/index.php` as the front controller, an Apache `.htaccess`;
 `templates/site/`, shipped as `templates/site.json`: rerun `php bin/site-template.php` after changing it). **▶ Serve**
 compiles its templates (its `composer build` script, else `vendor/bin/phpxe build`) and starts PHP's own server on
-`127.0.0.1` (a port of its own per folder, or the one in ⚙), serving `public/` through its `index.php`; **Open ↗**
-shows it in your browser. Edit files compiles on save as in apps. There's no Build or Manifest: a site goes to a web
+`127.0.0.1` (a port of its own per folder, or the one in ⚙), serving `public/` through its `index.php`. Once it
+answers it opens as ⚙ **Once it's serving** says: a **preview window** (the default: phpxe-desktop's browser window,
+0.5.11 or newer; older ones open the browser instead), **your browser**, or nothing. **🗔 Preview** and **Browser ↗**
+next to Stop do either at any time (Preview again reloads the window and brings it forward).
+
+The **xepress website** template clones xepress (its repository stays as the `upstream` remote, so `git pull upstream
+main` brings its updates, and `origin` is free for your own) and runs `composer install`; Serve opens its installer.
+It's xepress as a site for any PHP host; the **xepress site** template makes it a desktop app instead. Edit files compiles on save as in apps. There's no Build or Manifest: a site goes to a web
 server as it is (deploy tools come later). **Also a desktop app?** on its Overview writes a `phpxe-desktop.json` for it
 (its docroot, front controller and build step), and it becomes an app on your list, still working on web servers.
 

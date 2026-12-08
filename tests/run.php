@@ -267,6 +267,38 @@ test('phpxe sites: found by composer.json or phpxe.json, served by PHP\'s own se
     throws(fn() => Projects::MakeDesktop("$tmp/sites/none", 'X', 'com.example.x'), 'no phpxe-desktop.json');
 });
 
+test('Adding packages and cloning repositories: names, constraints, addresses and folders are checked', function () use ($tmp) {
+    same(['monolog/monolog', ''], Projects::PackageArg('Monolog/Monolog'));
+    same(['acidtumbleweed/phpxe-bulma', '^1.2 || dev-main'], Projects::PackageArg('acidtumbleweed/phpxe-bulma:^1.2 || dev-main'));
+    throws(fn() => Projects::PackageArg('--dev'), 'package name');
+    throws(fn() => Projects::PackageArg('monolog'), 'package name');
+    throws(fn() => Projects::PackageArg('a/b:$(rm -rf /)'), 'version constraint');
+    same('https://github.com/acidtumbleweed/phpxe.git', Projects::RepoUrl('acidtumbleweed/phpxe'));
+    same('https://gitlab.com/x/y.git', Projects::RepoUrl('https://gitlab.com/x/y.git'));
+    foreach (['ext::sh -c touch% /tmp/x', '/etc', 'git@github.com:a/b.git', 'http://example.com/a', 'https://h/../a', '-u/x'] as $bad)
+        throws(fn() => Projects::RepoUrl($bad), 'repository to clone');
+    @mkdir("$tmp/lib-app/lib", 0777, true);
+    $steps = Projects::CloneIntoSteps("$tmp/lib-app", 'a/b', 'lib/parser', 'v1.0');
+    same(['git', 'clone', '--depth', '1', '--branch', 'v1.0', '--', 'https://github.com/a/b.git', realpath("$tmp/lib-app") . '/lib/parser'], $steps[0]['argv']);
+    throws(fn() => Projects::CloneIntoSteps("$tmp/lib-app", 'a/b', 'lib'), 'already there');
+    throws(fn() => Projects::CloneIntoSteps("$tmp/lib-app", 'a/b', '../out'), 'inside the app');
+    throws(fn() => Projects::CloneIntoSteps("$tmp/lib-app", 'a/b', 'x', '--upload-pack=sh'), 'branch or tag');
+    throws(fn() => Projects::RequireSteps(['path' => "$tmp/lib-app", 'name' => 'Lib'], 'a/b', false), 'no composer.json');
+    file_put_contents("$tmp/lib-app/composer.json", '{}');
+    if (Proc::Which('composer') !== null)
+        same(['composer', 'require', '--dev', '--no-progress', '--', 'a/b:^2'], Projects::RequireSteps(['path' => "$tmp/lib-app", 'name' => 'Lib'], 'a/b:^2', true)[0]['argv']);
+});
+
+test('The xepress website template clones xepress, keeps it as upstream and installs (no manifest)', function () use ($tmp) {
+    if (Proc::Which('git') === null || Proc::Which('composer') === null)
+        return;
+    $steps = Projects::NewSteps('xepress-site', "$tmp/xp-site", 'My Website', '', null);
+    same(['Fetch xepress', 'Keep xepress as "upstream"', 'composer install'], array_column($steps, 'label'));
+    same(['git', 'remote', 'rename', 'origin', 'upstream'], $steps[1]['argv']);
+    $app = Projects::NewSteps('xepress', "$tmp/xp-app", 'My App', 'com.example.xp', null);
+    check(str_ends_with($app[1]['write']['path'], 'phpxe-desktop.json'), 'the desktop template still writes a manifest');
+});
+
 test('Options are checked and saved (and can go into the manifest)', function () use ($tmp) {
     $store = new Store("$tmp/store.sqlite");
     file_put_contents("$tmp/app/phpxe-desktop.json", json_encode(['id' => 'com.example.app', 'name' => 'App']));
@@ -282,6 +314,10 @@ test('Options are checked and saved (and can go into the manifest)', function ()
     $m = json_decode(file_get_contents("$tmp/app/phpxe-desktop.json"), true);
     same(['mode' => 'bundled', 'runtime' => 'php-8.3-static', 'protect' => 'pack'], $m['build']);
     same(true, $o['build']['sign']);
+    same('window', $o['run']['show'], 'a served site shows in a preview window by default');
+    Projects::SaveOptions($store, $project, ['run' => ['show' => 'browser']]);
+    same('browser', Projects::Options($store, "$tmp/app")['run']['show']);
+    throws(fn() => Projects::SaveOptions($store, $project, ['run' => ['show' => 'tv']]), 'in a window');
 });
 
 test('Signing: the key file, its public half, and which phpxe-desktop can sign', function () use ($tmp) {
@@ -756,6 +792,15 @@ test('Assistant: actions are checked: paths stay inside, files must exist, write
     same(["$base/new/groceries-list", 'com.example.grocerieslist', 'todo'], [$n['folder'], $n['app_id'], $n['template']]);
     same(null, $a->Clean(act(['type' => 'new_project', 'name' => 'Notes', 'folder' => $notes]), $notes), 'the folder exists');
     same('hello', $a->Clean(act(['type' => 'new_project', 'name' => 'X', 'template' => 'nope']), null)['template']);
+    if (!is_file("$notes/composer.json"))
+        file_put_contents("$notes/composer.json", '{}');
+    $pk = $a->Clean(act(['type' => 'add_package', 'name' => 'league/commonmark:^2.4', 'query' => 'dev']), $notes);
+    same(['league/commonmark:^2.4', true], [$pk['name'], $pk['dev']]);
+    same(null, $a->Clean(act(['type' => 'add_package', 'name' => '--no-scripts']), $notes), 'not a package');
+    $cl = $a->Clean(act(['type' => 'clone_repo', 'name' => 'acidtumbleweed/phpxe-bulma', 'path' => 'lib/bulma']), $notes);
+    same(['https://github.com/acidtumbleweed/phpxe-bulma.git', 'lib/bulma'], [$cl['name'], $cl['path']]);
+    same(null, $a->Clean(act(['type' => 'clone_repo', 'name' => 'ext::sh', 'path' => 'lib/x']), $notes), 'not a repository');
+    same(null, $a->Clean(act(['type' => 'clone_repo', 'name' => 'a/b', 'path' => 'pages']), $notes), 'the folder exists');
 });
 
 test('Assistant: look-ups run here and go back to the agent; changes and commands come back to the page', function () use ($tmp) {
