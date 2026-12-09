@@ -157,9 +157,10 @@ export async function openApp(path) {
   }
 }
 
-// Each app's Git state in the sidebar, as of its last fetch: ✓ up to date, ↓ behind, ↑ ahead, ↕ both, • changes here.
+// Each app's Git state in the sidebar, as of its last fetch. The row is green when it's up to date with its remote and
+// has no changes here, yellow otherwise. The small text is the commit counts (↓ to pull, ↑ not pushed) and • for changes.
 const SYNC_TEXT = {
-  current: () => '✓',
+  current: () => '',
   behind: (s) => `↓${s.behind}`,
   ahead: (s) => `↑${s.ahead}`,
   diverged: (s) => `↑${s.ahead} ↓${s.behind}`,
@@ -177,6 +178,16 @@ function syncTitle(s) {
   }[s.state];
   return `${on}: ${what}${s.changed ? ' Has changes not committed.' : ''}${s.state === 'local' ? '' : when}`;
 }
+
+/** Colours the app's row: green when up to date and clean, yellow for anything else that needs attention. */
+function markRow(mark, s) {
+  const row = mark.closest('.app-link');
+  if (!row) return;
+  row.classList.remove('sync-current', 'sync-pending');
+  if (!s || s.state === 'none') return;
+  row.classList.add(s.state === 'current' && !s.changed ? 'sync-current' : 'sync-pending');
+}
+
 async function loadSync() {
   const marks = qsa('[data-sync]');
   if (!marks.length) return;
@@ -184,13 +195,21 @@ async function loadSync() {
   try { r = await get('/api/git/summary'); } catch { return; }
   for (const m of marks) {
     const s = r.apps[m.dataset.sync];
-    if (!s || s.state === 'none') { m.hidden = true; continue; }
+    const link = m.closest('a');
+    markRow(m, s);
+    if (!s || s.state === 'none') {
+      m.hidden = true;
+      if (link) link.title = m.dataset.sync;
+      continue;
+    }
+    const text = [SYNC_TEXT[s.state](s), s.changed ? '•' : ''].filter(Boolean).join(' ');
     m.className = `sync ${s.state}`;
-    m.textContent = SYNC_TEXT[s.state](s) + (s.changed ? ' •' : '');
-    m.title = syncTitle(s);
-    m.hidden = false;
+    m.textContent = text;
+    m.hidden = !text;
+    if (link) link.title = `${m.dataset.sync}\n${syncTitle(s)}`;
   }
 }
+
 async function syncAll(url) {
   const buttons = qsa('[data-fetch-all], [data-pull-all]');
   buttons.forEach((b) => { b.disabled = true; });
