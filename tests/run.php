@@ -466,6 +466,12 @@ test('Git: every app\'s state against its remote; Fetch all and Pull all go on p
     same('current', Git::Sync($root)['state']);
     same('current', Git::Sync($other)['state']);
     same(['state' => 'none'], Git::Sync("$tmp/jobs"));
+    same([null, null], [Git::Sync($other)['tag'], Git::Sync($other)['unreleased']], 'no tag: never released');
+    exec('git -C ' . escapeshellarg($other) . ' tag v0.1.0');
+    same(['v0.1.0', 0], [Git::Sync($other)['tag'], Git::Sync($other)['unreleased']], 'released');
+    exec('git -C ' . escapeshellarg($other) . ' commit -q --allow-empty -m after');
+    same(1, Git::Sync($other)['unreleased'], 'a commit since the release');
+    exec('git -C ' . escapeshellarg($other) . ' reset -q --hard HEAD~1 && git -C ' . escapeshellarg($other) . ' tag -d v0.1.0 >/dev/null');
 
     // A new commit pushed from the other clone: $root only knows after a fetch.
     file_put_contents("$other/more.txt", "more\n");

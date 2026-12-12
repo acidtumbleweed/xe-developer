@@ -157,8 +157,10 @@ export async function openApp(path) {
   }
 }
 
-// Each app's Git state in the sidebar, as of its last fetch. The row is green when it's up to date with its remote and
-// has no changes here, yellow otherwise. The small text is the commit counts (↓ to pull, ↑ not pushed) and • for changes.
+// Each app's Git state in the sidebar, as of its last fetch. Green ✓ only when all is done: nothing to commit, push or
+// release. ✎ = changes not committed, ↑ = commits not pushed, ◆n = pushed but n commits since the last release (tag),
+// ↓ = behind. Most urgent first: behind/diverged, then uncommitted, unpushed, unreleased.
+// The row: green only then, blue when only a release is left, yellow for anything else.
 const SYNC_TEXT = {
   current: () => '',
   behind: (s) => `↓${s.behind}`,
@@ -176,16 +178,25 @@ function syncTitle(s) {
     diverged: `Out of date: ${s.behind} to pull and ${s.ahead} of its own (pull it on its page).`,
     local: 'Its branch doesn\'t follow one on a remote.',
   }[s.state];
-  return `${on}: ${what}${s.changed ? ' Has changes not committed.' : ''}${s.state === 'local' ? '' : when}`;
+  const rel = s.tag ? (s.unreleased ? ` ${s.unreleased} commit${s.unreleased === 1 ? '' : 's'} since ${s.tag} (not released).` : ` Released (${s.tag}).`) : '';
+  return `${on}: ${what}${s.changed ? ' Has changes not committed.' : ''}${rel}${s.state === 'local' ? '' : when}`;
+}
+function syncLook(s) {
+  if (s.state === 'behind' || s.state === 'diverged') return s.state;
+  if (s.changed) return 'changed';
+  if (s.state === 'ahead') return 'ahead';
+  if (s.state === 'current' && s.unreleased) return 'unreleased';
+  return s.state;
 }
 
-/** Colours the app's row: green when up to date and clean, yellow for anything else that needs attention. */
+/** Colours the app's row: green when nothing is left (committed, pushed, released), blue when only a release is, yellow otherwise. */
 function markRow(mark, s) {
   const row = mark.closest('.app-link');
   if (!row) return;
-  row.classList.remove('sync-current', 'sync-pending');
+  row.classList.remove('sync-current', 'sync-pending', 'sync-unreleased');
   if (!s || s.state === 'none') return;
-  row.classList.add(s.state === 'current' && !s.changed ? 'sync-current' : 'sync-pending');
+  const look = syncLook(s);
+  row.classList.add(look === 'current' ? 'sync-current' : look === 'unreleased' ? 'sync-unreleased' : 'sync-pending');
 }
 
 async function loadSync() {
@@ -202,8 +213,9 @@ async function loadSync() {
       if (link) link.title = m.dataset.sync;
       continue;
     }
-    const text = [SYNC_TEXT[s.state](s), s.changed ? '•' : ''].filter(Boolean).join(' ');
-    m.className = `sync ${s.state}`;
+    const look = syncLook(s);
+    const text = look === 'changed' ? `✎${s.ahead ? ` ↑${s.ahead}` : ''}` : look === 'unreleased' ? `◆${s.unreleased}` : [SYNC_TEXT[s.state](s), s.changed ? '✎' : ''].filter(Boolean).join(' ');
+    m.className = `sync ${look}`;
     m.textContent = text;
     m.hidden = !text;
     if (link) link.title = `${m.dataset.sync}\n${syncTitle(s)}`;

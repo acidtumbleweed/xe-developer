@@ -252,7 +252,8 @@ final class Git
 
     /**
      * Where a repository stands against its upstream as of its last fetch (no network): state none (not a repository),
-     * local (no upstream), current, behind, ahead or diverged; plus ahead/behind counts and whether files changed.
+     * local (no upstream), current, behind, ahead or diverged; plus ahead/behind counts, whether files changed, and the
+     * newest tag with the commits after it (`unreleased`: null = no tag).
      */
     public static function Sync(string $root): array
     {
@@ -278,7 +279,19 @@ final class Git
         }
         $state = $upstream === null ? 'local' : ($ahead && $behind ? 'diverged' : ($behind ? 'behind' : ($ahead ? 'ahead' : 'current')));
         $fetched = @filemtime(self::GitDir($root) . '/FETCH_HEAD') ?: null;
-        return ['state' => $state, 'ahead' => $ahead, 'behind' => $behind, 'changed' => $changed, 'branch' => $branch === '(detached)' ? null : $branch, 'upstream' => $upstream, 'fetched' => $fetched];
+        // Released = the newest tag reachable from here; unreleased = commits after it (null = no tags: not released yet).
+        $tag = null;
+        $unreleased = null;
+        $t = self::Run($root, ['describe', '--tags', '--abbrev=0'], 10);
+        if ($t['code'] === 0 && ($tag = trim($t['out'])) !== '')
+        {
+            $c = self::Run($root, ['rev-list', '--count', "$tag..HEAD"], 10);
+            $unreleased = $c['code'] === 0 ? (int)trim($c['out']) : null;
+        }
+        else
+            $tag = null;
+        return ['state' => $state, 'ahead' => $ahead, 'behind' => $behind, 'changed' => $changed, 'branch' => $branch === '(detached)' ? null : $branch, 'upstream' => $upstream, 'fetched' => $fetched,
+            'tag' => $tag, 'unreleased' => $unreleased];
     }
 
     private static function GitDir(string $root): string

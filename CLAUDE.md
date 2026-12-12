@@ -22,7 +22,8 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   `runInTerminal(cmd)` types a command into a new one (GitHub sign-in uses it).
 - **Git** = `Git` (porcelain v2, `ENV` no prompts/pager/colour); pull/push/fetch/publish are jobs; commit with
   ticked files = reset + add of those paths only. The sidebar's marks = `Git::Sync` (GET /api/git/summary, no
-  network); Fetch all / Pull all = one job (kind `git-all`, `FetchAllSteps`/`PullAllSteps`, pull `--ff-only`) of
+  network; also `tag` + `unreleased` = commits since the newest tag), drawn by ui.js `syncLook()`: green ✓ only with nothing to
+  commit, push or release (✎ changed, ↑ unpushed, ◆n unreleased, ↓ behind); Fetch all / Pull all = one job (kind `git-all`, `FetchAllSteps`/`PullAllSteps`, pull `--ff-only`) of
   `keep_going` steps (bin/job.php counts a failure and goes on). Tests point HOME at a temp folder: `SetIdentity` writes the GLOBAL
   git config.
 - **Marketplace** = `Marketplace` (sources = setting `plugin_sources`, `DEFAULT_SOURCES` while unset = this repo's
