@@ -2,11 +2,12 @@
     "format": "phpxe-plugins",
     "version": 1,
     "name": "acidtumbleweed",
-    "description": "The plugins made alongside phpxe, phpxe-desktop and xe-developer.",
+    "description": "The plugins, libraries and desktop services made alongside phpxe, phpxe-desktop and xe-developer.",
     "homepage": "https://github.com/acidtumbleweed",
     "plugins": [
         {
             "name": "acidtumbleweed/phpxe-bulma",
+            "kind": "components",
             "title": "Bulma",
             "icon": "🅱️",
             "description": "Bulma CSS as a library of phpxe components: buttons, cards, navbars, forms, tabs, pagination and more, compiled ahead of time. Bulma's stylesheet comes with it (<bulma-stylesheet />).",
@@ -59,6 +60,80 @@
             "requires": {
                 "php": ">=8.2"
             }
+        },
+        {
+            "name": "acidtumbleweed/phpxe-schema",
+            "kind": "library",
+            "title": "Schema",
+            "icon": "🗄️",
+            "description": "A database schema as a baseline plus numbered patches, for SQLite and MySQL: upgrades any database (empty, older, or made before the app used it) to the files, takes a backup first, and cuts patches into a new baseline when you merge. A CLI (vendor/bin/phpxe-schema: status, upgrade, check, new, cut, init) and a <schema-report> component for an admin page.",
+            "repository": "https://github.com/acidtumbleweed/phpxe-schema",
+            "constraint": "dev-main",
+            "homepage": "https://github.com/acidtumbleweed/phpxe-schema",
+            "author": "acidtumbleweed",
+            "license": "MIT",
+            "prefix": "schema-",
+            "components": [
+                "schema-report"
+            ],
+            "tags": [
+                "database",
+                "sqlite",
+                "mysql",
+                "migrations"
+            ],
+            "requires": {
+                "php": ">=8.2",
+                "ext-pdo": "*"
+            }
+        },
+        {
+            "name": "com.acidtumbleweed.xeagent",
+            "kind": "service",
+            "title": "xe-agent",
+            "icon": "🤖",
+            "description": "One local AI gateway for your apps: the person's agents, daily budgets and what each app may ask, confirmations, and a drive vault for saving data. Your app asks through its client (XeAgent::Connect, then Ask) and hides its AI features when xe-agent isn't running.",
+            "constraint": "^0.2",
+            "homepage": "https://github.com/acidtumbleweed/xe-agent#for-app-makers",
+            "client": "https://raw.githubusercontent.com/acidtumbleweed/xe-agent/main/client/XeAgent.php",
+            "author": "acidtumbleweed",
+            "license": "MIT",
+            "tags": [
+                "ai",
+                "claude",
+                "desktop"
+            ]
+        },
+        {
+            "name": "com.acidtumbleweed.xewidget",
+            "kind": "service",
+            "title": "xe-widget",
+            "icon": "🪟",
+            "description": "Desktop widgets your app offers (clocks, lists, slideshows): list them under \"offers\" in phpxe-desktop.json and send what they show through the client while your app runs.",
+            "constraint": "^0.1",
+            "homepage": "https://github.com/acidtumbleweed/xe-widget",
+            "client": "https://raw.githubusercontent.com/acidtumbleweed/xe-widget/main/client/XeWidget.php",
+            "author": "acidtumbleweed",
+            "license": "MIT",
+            "tags": [
+                "widgets",
+                "desktop"
+            ]
+        },
+        {
+            "name": "com.acidtumbleweed.xecron",
+            "kind": "service",
+            "title": "xe-cron",
+            "icon": "⏰",
+            "description": "Runs your app's scheduled jobs while the computer is on: describe them in an xe-cron.json in the app's folder.",
+            "constraint": "^0.1",
+            "homepage": "https://github.com/acidtumbleweed/xe-cron#xe-cronjson",
+            "author": "acidtumbleweed",
+            "license": "MIT",
+            "tags": [
+                "scheduling",
+                "desktop"
+            ]
         }
     ]
 }

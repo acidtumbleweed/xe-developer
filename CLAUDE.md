@@ -27,9 +27,15 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   `keep_going` steps (bin/job.php counts a failure and goes on). Tests point HOME at a temp folder: `SetIdentity` writes the GLOBAL
   git config.
 - **Marketplace** = `Marketplace` (sources = setting `plugin_sources`, `DEFAULT_SOURCES` while unset = this repo's
-  marketplace/plugins.json, falling back to the bundled copy; Packagist toggle `packagist_source`; cache in data/cache
-  `FRESH`). Every entry goes through `Clean()` (names, https repositories, constraints, tags, components); first source
-  wins. A plugin we make = an entry in marketplace/plugins.json. Adding takes repository/constraint from the listing.
+  marketplace/plugins.json (falling back to the bundled copy, only for that first one) + xepress's list; Packagist toggle
+  `packagist_source`; cache in data/cache `market2-*` `FRESH`). Every entry goes through `Clean()` (names, https
+  repositories, constraints, tags, components) and has a `kind` from `KINDS` (components → `composer require --dev`,
+  library → `composer require`, service = a phpxe-desktop app id → manifest `requires` + its `client` into lib/
+  (`Plugins::AddService/RemoveService`, the manifest edited as objects so `{}` stays), xepress → installed by the site
+  itself; a xepress list is read by `FromXepress`) and a `key` = kind:name (picks, dedupe; Packagist's copy of a listed
+  package is dropped). A plugin/library/service we make = an entry in marketplace/plugins.json. Adding takes
+  repository/constraint/install from the listing; /api/market marks each listing's apps (`Plugins::Installed/
+  Packages/Services`).
 - **Run/Build options** = `Projects::Options/SaveOptions` (setting `options:<path>`), `RunArgv/BuildArgv/BuiltFile`;
   a new phpxe-desktop flag = a field there + the dialog in pages/project.html + `preview()` in project.js.
 - **Console projects** (`Projects::Inspect` `console` = manifest kind console, `command` = `Projects::Command`): Run

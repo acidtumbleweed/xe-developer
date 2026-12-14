@@ -378,6 +378,9 @@ button.chip.flow:hover:not(:disabled) { background: #3c2626; }
 
 .market-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .market-head .tabs { margin: 0; border: 0; }
+.kind-tabs { margin-bottom: 12px; overflow-x: auto; scrollbar-width: none; }
+.kind-tabs button { white-space: nowrap; }
+.kind-tag { white-space: nowrap; }
 .market-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .market-tools input[type=search] { flex: 1; min-width: 220px; }
 .tag-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }

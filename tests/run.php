@@ -608,6 +608,94 @@ test('Adding a plugin from Git: a VCS repository, then composer require --dev, t
     throws(fn() => Plugins::AddSteps(['path' => "$tmp/app", 'kind' => 'app'], 'a/b', 'ftp://x'));
 });
 
+test('Kinds: libraries, desktop services and xepress lists read as listings of their own', function () {
+    $list = Marketplace::Parse(file_get_contents(Marketplace::Bundled()), Marketplace::DEFAULT_SOURCES[0]);
+    $byKey = array_column($list['plugins'], null, 'key');
+    $schema = $byKey['library:acidtumbleweed/phpxe-schema'] ?? null;
+    check($schema !== null, 'phpxe-schema missing');
+    same('require', $schema['install']);
+    same(['schema-report'], $schema['components']);
+    same('dev', $byKey['components:acidtumbleweed/phpxe-bulma']['install']);
+    $agent = $byKey['service:com.acidtumbleweed.xeagent'] ?? null;
+    check($agent !== null, 'xe-agent missing');
+    same('manifest', $agent['install']);
+    same('XeAgent.php', $agent['clientName']);
+
+    $mine = Marketplace::Parse(json_encode(['plugins' => [
+        ['name' => 'a/lib', 'kind' => 'library', 'install' => 'dev'],
+        ['name' => 'a/b', 'kind' => 'nonsense'],
+        ['name' => 'not-an-id', 'kind' => 'service'],
+        ['name' => 'com.x.app', 'kind' => 'service', 'client' => 'https://x.test/c/evil.sh'],
+        ['name' => 'com.x.other', 'kind' => 'service', 'client' => 'https://x.test/c/Other.php'],
+    ]]), 'https://x.test/list.json');
+    same(['library:a/lib', 'service:com.x.app', 'service:com.x.other'], array_column($mine['plugins'], 'key'));
+    same('dev', $mine['plugins'][0]['install']);
+    same('', $mine['plugins'][1]['client']);
+    same('Other.php', $mine['plugins'][2]['clientName']);
+
+    $xepress = Marketplace::Parse(json_encode(['xepress-plugins' => 1, 'name' => 'xepress', 'plugins' => [
+        ['slug' => 'boards', 'name' => 'Boards', 'versions' => [
+            ['version' => '1.0.0', 'stable' => true, 'download' => 'boards-1.0.0.zip', 'sha256' => str_repeat('a', 64)],
+            ['version' => '1.1.0', 'stable' => true, 'download' => 'boards-1.1.0.zip', 'sha256' => str_repeat('b', 64), 'requires' => ['xepress' => '>=0.3.0']],
+            ['version' => '2.0.0-beta', 'stable' => false, 'download' => 'boards-2.0.0.zip'],
+        ]],
+        ['slug' => 'Bad Slug!', 'versions' => []],
+    ]]), 'https://raw.test/x/main/marketplace/plugins.json');
+    same(1, count($xepress['plugins']));
+    $boards = $xepress['plugins'][0];
+    same(['xepress:boards', 'Boards', '1.1.0', 'site'], [$boards['key'], $boards['title'], $boards['version'], $boards['install']]);
+    same('https://raw.test/x/main/marketplace/boards-1.1.0.zip', $boards['download']);
+    same(['xepress' => '>=0.3.0'], $boards['requires']);
+});
+
+test('One name, several kinds: Packagist\'s copy of a listed library isn\'t a second listing', function () use ($tmp) {
+    $market = new Marketplace(new Store("$tmp/kinds.sqlite"), "$tmp/cache-kinds");
+    $sources = [
+        ['name' => 'Ours', 'url' => 'https://o.test/', 'plugins' => [Marketplace::Clean(['name' => 'a/schema', 'kind' => 'library'])]],
+        ['name' => 'Packagist', 'url' => 'packagist', 'plugins' => [Marketplace::Clean(['name' => 'a/schema']), Marketplace::Clean(['name' => 'a/other'])]],
+    ];
+    $all = $market->Plugins(false, $sources);
+    same(['library:a/schema', 'components:a/other'], array_column($all, 'key'));
+});
+
+test('A library is added with composer require (no --dev)', function () use ($tmp) {
+    file_put_contents("$tmp/app/composer.json", '{}');
+    $steps = Plugins::AddSteps(['path' => "$tmp/app", 'kind' => 'app'], 'acidtumbleweed/phpxe-schema', 'https://github.com/acidtumbleweed/phpxe-schema', 'dev-main', false);
+    same(['composer', 'require', '--no-progress', 'acidtumbleweed/phpxe-schema:dev-main'], $steps[1]['argv']);
+});
+
+test('A desktop service goes into the manifest\'s requires, its client into lib/, and out again', function () use ($tmp) {
+    $root = "$tmp/svc-app";
+    @mkdir("$root/src", 0777, true);
+    file_put_contents("$root/phpxe-desktop.json", "{\n    \"id\": \"com.me.notes\",\n    \"name\": \"Notes\",\n    \"php\": {\"ini\": {}}\n}\n");
+    $listing = Marketplace::Clean(['name' => 'com.acidtumbleweed.xeagent', 'kind' => 'service', 'title' => 'xe-agent', 'constraint' => '^0.2',
+        'client' => 'https://raw.githubusercontent.com/acidtumbleweed/xe-agent/main/client/XeAgent.php']);
+    Tool::$fetch = fn(string $url) => "<?php\n// client\n";
+    try
+    {
+        $message = Plugins::AddService($root, $listing);
+        check(str_contains($message, 'lib/XeAgent.php'), $message);
+        same("<?php\n// client\n", file_get_contents("$root/lib/XeAgent.php"));
+        same(['com.acidtumbleweed.xeagent' => '^0.2'], Plugins::Services($root));
+        check(str_contains(file_get_contents("$root/phpxe-desktop.json"), '"ini": {}'), 'an empty object must stay an object');
+        // Again: the client's already there, nothing is overwritten.
+        file_put_contents("$root/lib/XeAgent.php", '<?php // mine');
+        check(str_contains(Plugins::AddService($root, $listing), 'already has lib/XeAgent.php'));
+        same('<?php // mine', file_get_contents("$root/lib/XeAgent.php"));
+        throws(fn() => Plugins::AddService($root, Marketplace::Clean(['name' => 'com.me.notes', 'kind' => 'service'])), 'this app');
+        Plugins::RemoveService($root, 'com.acidtumbleweed.xeagent');
+        same([], Plugins::Services($root));
+        check(!str_contains(file_get_contents("$root/phpxe-desktop.json"), 'requires'));
+        throws(fn() => Plugins::RemoveService($root, 'com.acidtumbleweed.xeagent'), 'require');
+        @mkdir("$tmp/no-manifest", 0777, true);
+        throws(fn() => Plugins::AddService("$tmp/no-manifest", $listing), 'phpxe-desktop app');
+    }
+    finally
+    {
+        Tool::$fetch = null;
+    }
+});
+
 // endregion
 
 // region php runtimes

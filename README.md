@@ -72,7 +72,7 @@ xe-market checks against the public key in its listing.
 | --- | --- |
 | **Setup** | phpxe-desktop: installed version, newer releases, install / update / doctor; what else is needed (PHP, Composer, Git, gh) |
 | **New app or site** | A new app from a template (hello, command-line app, to-do, xepress site), or a website (phpxe or xepress), in a folder you choose |
-| **Plugins** | The marketplace: every source's plugins, search, tags, which apps have each, Add / Remove per app; **Sources** tab |
+| **Plugins** | The marketplace: components, libraries, desktop services and xepress plugins from every source; kinds, search, tags, which apps have each, Add / Remove per app; **Sources** tab |
 | **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
 | **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app or phpxe site is added to your list); one-click clones of phpxe and phpxe-desktop |
 | **An app** | Run ⚙ and Build ⚙ (with saved options), 🚀 Release (opens it in xe-deploy), Edit files, Doctor; tabs Overview, Git, Plugins, Manifest |
@@ -175,11 +175,23 @@ A **bundled** build carries its own PHP, so it needs a runtime to bundle:
 
 ## Plugin marketplace
 
+Everything an app can be built from, in four **kinds** (tabs on the Browse page):
+
+| Kind | What it is | Add does |
+|------|------------|----------|
+| 🧩 phpxe components (`components`, the default) | Composer packages of type `phpxe-plugin`: components with a prefix, like phpxe-bulma's `<bulma-button>` | `composer require --dev`, then the app's build (phpxe bundles what they need at runtime) |
+| 📚 Library (`library`) | Code the app runs, like [phpxe-schema](https://github.com/acidtumbleweed/phpxe-schema) (which also gives `<schema-report>`) | `composer require` (not `--dev`), then the build |
+| 🖥️ Desktop service (`service`) | A phpxe-desktop app other apps talk to: xe-agent (AI), xe-widget (widgets), xe-cron (scheduled jobs). `name` is its app id | adds it to the app's `phpxe-desktop.json` `requires` (doctor and the stores then know) and copies its PHP `client` into `lib/` unless the app already has that file; only for phpxe-desktop apps |
+| 📰 xepress plugin (`xepress`) | A xepress site plugin (.zip) from a xepress marketplace list | nothing here: a site installs plugins itself (Admin → Plugins → Find plugins); the details give the download and the source to add there |
+
+A library or components listing may say `"install": "dev"` or `"require"` to change how Composer adds it.
+
 Plugins come from **sources**: JSON lists anyone can host at an https:// address (a file in a GitHub repository works,
-by its raw address), plus Packagist's packages of type `phpxe-plugin` (can be switched off). The default source is
-[marketplace/plugins.json](marketplace/plugins.json) in this repository, read from GitHub and falling back to the copy
-that comes with xe-developer. When two sources list the same plugin, the higher one wins. Lists are kept for an hour
-(↻ asks again).
+by its raw address), plus Packagist's packages of type `phpxe-plugin` (can be switched off). The default sources are
+[marketplace/plugins.json](marketplace/plugins.json) in this repository (read from GitHub, falling back to the copy
+that comes with xe-developer) and xepress's own plugin list. A xepress list (`"xepress-plugins": 1`, slugs with versions)
+works as a source as it is: each plugin shows its newest stable version. When two sources list the same plugin, the
+higher one wins (and Packagist's copy of a listed package isn't a second entry). Lists are kept for an hour (↻ asks again).
 
 ```json
 {
@@ -190,6 +202,7 @@ that comes with xe-developer. When two sources list the same plugin, the higher 
   "plugins": [
     {
       "name": "you/phpxe-charts",
+      "kind": "components",
       "title": "Charts",
       "icon": "📈",
       "description": "Bar, line and pie charts as components.",
@@ -201,12 +214,20 @@ that comes with xe-developer. When two sources list the same plugin, the higher 
       "author": "You",
       "license": "MIT",
       "requires": { "php": ">=8.2" }
+    },
+    {
+      "name": "com.you.weather",
+      "kind": "service",
+      "title": "Weather",
+      "description": "Today's weather for any app that asks.",
+      "constraint": "^1.0",
+      "client": "https://raw.githubusercontent.com/you/weather/main/client/Weather.php"
     }
   ]
 }
 ```
 
-Only `name` (vendor/package) is required. A plugin that isn't on Packagist needs `repository` (https Git) and a
+Only `name` (vendor/package; an app id for a service) is required. A plugin that isn't on Packagist needs `repository` (https Git) and a
 `constraint` (`dev-main` when it has no tags). Adding one = `composer config repositories.<x> vcs <repository>` (when
 needed) + `composer require --dev <name>:<constraint>` + the app's build. Entries that don't look right are left out.
 

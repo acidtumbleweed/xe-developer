@@ -5,7 +5,7 @@
         <header class="page-head market-head">
             <div>
                 <h1>Plugins</h1>
-                <p class="muted">phpxe components others have made, from the sources you choose. Add one to any of your apps.</p>
+                <p class="muted">Components, libraries, desktop services and xepress plugins, from the sources you choose. Add one to any of your apps.</p>
             </div>
             <nav class="tabs" role="tablist">
                 <button type="button" role="tab" data-mtab="browse">Browse</button>
@@ -14,6 +14,7 @@
         </header>
         <div class="content">
             <section class="wide market" data-mpanel="browse">
+                <nav class="tabs kind-tabs" role="tablist" aria-label="Kind" data-kinds></nav>
                 <div class="market-tools">
                     <input type="search" placeholder="Search plugins and components" data-search aria-label="Search">
                     <select data-source-filter aria-label="Source"><option value="">Every source</option></select>
@@ -42,7 +43,12 @@
                 <section class="card">
                     <div class="card-head"><h2>Make your own list</h2></div>
                     <p class="muted small">Put a file like this anywhere reachable over https and add its address above. Only <code>name</code> is required; a
-                        plugin that isn't on Packagist needs its Git <code>repository</code> (and a <code>constraint</code>, like <code>dev-main</code> or <code>^1.0</code>).</p>
+                        plugin that isn't on Packagist needs its Git <code>repository</code> (and a <code>constraint</code>, like <code>dev-main</code> or <code>^1.0</code>).
+                        <code>kind</code> says what it is: <code>components</code> (the default: phpxe components, added with
+                        <code>composer require --dev</code>), <code>library</code> (code the app runs: <code>composer require</code>),
+                        <code>service</code> (a phpxe-desktop app other apps use: <code>name</code> is its app id, Add puts it in the app's
+                        <code>requires</code> and copies its PHP <code>client</code> into lib/). A xepress plugin list
+                        (<code>"xepress-plugins": 1</code>) works as a source too.</p>
                     <pre class="code small-code">&#123;
   "format": "phpxe-plugins",
   "version": 1,
@@ -51,6 +57,7 @@
   "plugins": [
     &#123;
       "name": "you/phpxe-charts",
+      "kind": "components",
       "title": "Charts",
       "icon": "📈",
       "description": "Bar, line and pie charts as components.",

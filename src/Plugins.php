@@ -71,9 +71,10 @@ final class Plugins
 
     /**
      * The steps that add a plugin: a VCS repository first when it comes from a Git URL (or is a known GitHub one),
-     * then composer require --dev, then the app's build (so its components are ready).
+     * then composer require (--dev unless it's a library the app needs at runtime), then the app's build (so its
+     * components are ready).
      */
-    public static function AddSteps(array $project, string $name, ?string $repository = null, ?string $constraint = null): array
+    public static function AddSteps(array $project, string $name, ?string $repository = null, ?string $constraint = null, bool $dev = true): array
     {
         if (!self::ValidName($name))
             throw new \InvalidArgumentException('A package name looks like vendor/name.');
@@ -87,7 +88,7 @@ final class Plugins
         $steps = [];
         if ($repository !== null && !self::HasRepository($root, $repository))
             $steps[] = ['label' => "Add the repository $repository", 'argv' => ['composer', 'config', 'repositories.' . str_replace('/', '-', $name), 'vcs', $repository], 'cwd' => $root];
-        $steps[] = ['label' => "composer require --dev $name", 'argv' => ['composer', 'require', '--dev', '--no-progress', $constraint ? "$name:$constraint" : $name], 'cwd' => $root];
+        $steps[] = ['label' => 'composer require ' . ($dev ? '--dev ' : '') . $name, 'argv' => array_values(array_filter(['composer', 'require', $dev ? '--dev' : null, '--no-progress', $constraint ? "$name:$constraint" : $name])), 'cwd' => $root];
         return [...$steps, ...self::BuildSteps($project)];
     }
 
@@ -116,6 +117,110 @@ final class Plugins
             $steps[] = ['label' => 'Build: ' . implode(' ', array_map('basename', array_slice($argv, 0, 2))) . ' ' . implode(' ', array_slice($argv, 2)), 'argv' => $argv, 'cwd' => $project['app'] ?? $project['path']];
         }
         return $steps;
+    }
+
+    /**
+     * Every Composer package the app has (any type), by name: [version, direct, dev]. Libraries from the marketplace
+     * aren't always phpxe plugins, so "is it in this app" asks here.
+     */
+    public static function Packages(string $root): array
+    {
+        $composer = json_decode((string)@file_get_contents("$root/composer.json"), true) ?: [];
+        $out = [];
+        foreach (self::InstalledJson($root) as $p)
+            if (isset($p['name']))
+                $out[(string)$p['name']] = [
+                    'version' => (string)($p['pretty_version'] ?? $p['version'] ?? ''),
+                    'direct' => isset($composer['require'][$p['name']]) || isset($composer['require-dev'][$p['name']]),
+                    'dev' => isset($composer['require-dev'][$p['name']]),
+                ];
+        return $out;
+    }
+
+    /** The other apps a phpxe-desktop app requires (its manifest's `requires`, app ids only): id => version range. */
+    public static function Services(string $root): array
+    {
+        $manifest = json_decode((string)@file_get_contents("$root/phpxe-desktop.json"), true);
+        $out = [];
+        foreach (is_array($manifest['requires'] ?? null) ? $manifest['requires'] : [] as $id => $range)
+            if (is_string($id) && Marketplace::ValidAppId($id))
+                $out[$id] = (string)$range;
+        return $out;
+    }
+
+    /**
+     * Makes a phpxe-desktop app require a service app (manifest `requires`: phpxe-desktop's doctor and the stores
+     * then say when it's missing) and, when the listing has a PHP client, puts it in lib/ unless the app already has
+     * a file of that name. Returns what was done, for the message.
+     */
+    public static function AddService(string $root, array $listing): string
+    {
+        $file = "$root/phpxe-desktop.json";
+        // Objects, not arrays: an empty {} in the manifest must stay an object when it's written back.
+        $manifest = is_file($file) ? json_decode((string)file_get_contents($file)) : null;
+        if (!$manifest instanceof \stdClass)
+            throw new \InvalidArgumentException('Only a phpxe-desktop app (with a phpxe-desktop.json) can use a desktop service.');
+        if (($manifest->id ?? '') === $listing['name'])
+            throw new \InvalidArgumentException('That\'s this app.');
+        if (!(($manifest->requires ?? null) instanceof \stdClass))
+            $manifest->requires = new \stdClass();
+        $range = $listing['constraint'] !== '' ? $listing['constraint'] : '*';
+        $manifest->requires->{$listing['name']} = $range;
+        self::WriteManifest($file, $manifest);
+        $done = "{$listing['title']} is in phpxe-desktop.json's requires ($range).";
+        if ($listing['client'] !== '')
+        {
+            $have = self::FindFile($root, $listing['clientName']);
+            if ($have !== null)
+                $done .= " It already has $have.";
+            else
+            {
+                $body = Tool::Fetch($listing['client']);
+                if ($body === null || !str_starts_with(ltrim($body), '<?php'))
+                    $done .= " Its client couldn't be downloaded: copy it from {$listing['client']}.";
+                else
+                {
+                    @mkdir("$root/lib", 0777, true);
+                    file_put_contents("$root/lib/{$listing['clientName']}", $body);
+                    $done .= " Its client is in lib/{$listing['clientName']}.";
+                }
+            }
+        }
+        return $done;
+    }
+
+    /** Takes a service out of the manifest's `requires` (its client file stays: the app's code may use it). */
+    public static function RemoveService(string $root, string $id): void
+    {
+        $file = "$root/phpxe-desktop.json";
+        $manifest = json_decode((string)@file_get_contents($file));
+        if (!$manifest instanceof \stdClass || !(($manifest->requires ?? null) instanceof \stdClass) || !property_exists($manifest->requires, $id))
+            throw new \InvalidArgumentException("This app doesn't require $id.");
+        unset($manifest->requires->$id);
+        if (!get_object_vars($manifest->requires))
+            unset($manifest->requires);
+        self::WriteManifest($file, $manifest);
+    }
+
+    private static function WriteManifest(string $file, \stdClass $manifest): void
+    {
+        $json = json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        file_put_contents($file, $json . "\n");
+    }
+
+    /** A file of this name in the app's own code (not vendor/, build/ or node_modules/), relative, or null. */
+    private static function FindFile(string $root, string $name): ?string
+    {
+        foreach (['lib', 'src', 'client', 'app'] as $dir)
+        {
+            if (!is_dir("$root/$dir"))
+                continue;
+            $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator("$root/$dir", \FilesystemIterator::SKIP_DOTS));
+            foreach ($it as $f)
+                if ($f->getFilename() === $name)
+                    return substr($f->getPathname(), strlen($root) + 1);
+        }
+        return null;
     }
 
     private static function HasRepository(string $root, string $url): bool

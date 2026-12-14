@@ -824,25 +824,40 @@ try
     if ($method === 'GET' && $path === '/api/market')
     {
         $sources = $market->ReadAll(!empty($_GET['fresh']));
+        $plugins = $market->Plugins(false, $sources);
         $apps = [];
-        $usedBy = [];
+        $usedBy = []; // listing key => the apps that have it
         foreach ($store->Projects() as $p)
         {
             $info = Projects::Inspect($p);
             if ($info === null || $info['source'])
                 continue;
-            $apps[] = ['path' => $p, 'name' => $info['name'] ?? basename($p), 'installed' => is_dir("$p/vendor")];
+            $desktop = is_file("$p/phpxe-desktop.json");
+            $apps[] = ['path' => $p, 'name' => $info['name'] ?? basename($p), 'installed' => is_dir("$p/vendor"), 'desktop' => $desktop, 'xepress' => ($info['kind'] ?? '') === 'xepress', 'id' => $info['id'] ?? ''];
             foreach (Plugins::Installed($p) as $pl)
-                $usedBy[$pl['name']][] = ['path' => $p, 'version' => $pl['version'], 'direct' => $pl['direct']];
+                $usedBy["components:{$pl['name']}"][] = ['path' => $p, 'version' => $pl['version'], 'direct' => $pl['direct']];
+            $packages = Plugins::Packages($p);
+            foreach ($plugins as $pl)
+                if ($pl['kind'] === 'library' && isset($packages[$pl['name']]))
+                    $usedBy["library:{$pl['name']}"][] = ['path' => $p, 'version' => $packages[$pl['name']]['version'], 'direct' => $packages[$pl['name']]['direct']];
+            if ($desktop)
+                foreach (Plugins::Services($p) as $id => $range)
+                    $usedBy["service:$id"][] = ['path' => $p, 'version' => $range, 'direct' => true];
         }
-        $plugins = $market->Plugins(false, $sources);
-        $listed = array_flip(array_column($plugins, 'name'));
+        // A listed library that's also a phpxe plugin shows its apps once, under the listing's own kind.
+        foreach ($plugins as $pl)
+            if ($pl['kind'] === 'library' && isset($usedBy["components:{$pl['name']}"]))
+            {
+                $usedBy["library:{$pl['name']}"] ??= $usedBy["components:{$pl['name']}"];
+                unset($usedBy["components:{$pl['name']}"]);
+            }
+        $listed = array_flip(array_column($plugins, 'key'));
         // Plugins your apps have that no source lists (added by hand) still show.
-        foreach ($usedBy as $name => $_)
-            if (!isset($listed[$name]))
-                $plugins[] = Marketplace::Clean(['name' => $name]) + ['source' => 'Your apps', 'sourceUrl' => ''];
+        foreach ($usedBy as $key => $_)
+            if (!isset($listed[$key]) && str_starts_with($key, 'components:'))
+                $plugins[] = Marketplace::Clean(['name' => substr($key, 11)]) + ['source' => 'Your apps', 'sourceUrl' => ''];
         foreach ($plugins as &$pl)
-            $pl['apps'] = $usedBy[$pl['name']] ?? [];
+            $pl['apps'] = $usedBy[$pl['key']] ?? [];
         unset($pl);
         json_out([
             'plugins' => $plugins,
@@ -850,6 +865,7 @@ try
             'packagist' => $market->PackagistOn(),
             'apps' => $apps,
             'defaults' => $market->Sources() === Marketplace::DEFAULT_SOURCES,
+            'kinds' => array_map(fn($k) => $k[0], Marketplace::KINDS),
         ]);
     }
 
@@ -873,20 +889,41 @@ try
     {
         $b = body();
         $project = project_at($store, $b['p'] ?? null);
+        $name = strtolower(trim((string)($b['name'] ?? '')));
+        $adding = $path === '/api/plugins/add';
+        $kind = (string)($b['kind'] ?? '');
+        if ($kind === 'service')
+        {
+            // A desktop service: a line in the app's phpxe-desktop.json (and its client in lib/), no Composer.
+            if ($adding)
+            {
+                $listed = $market->Find($name, 'service');
+                if ($listed === null)
+                    fail('No source lists that service.');
+                json_out(['ok' => true, 'message' => Plugins::AddService($project['path'], $listed)]);
+            }
+            Plugins::RemoveService($project['path'], $name);
+            json_out(['ok' => true, 'message' => 'It\'s no longer in phpxe-desktop.json\'s requires (a client file in lib/ stays).']);
+        }
+        if ($kind === 'xepress')
+            fail('A xepress plugin is installed from the site itself: Admin → Plugins → Find plugins (add this list as a source there).');
         if (Proc::Which('composer') === null)
             fail('Composer isn\'t installed (see Setup).');
         if ($jobs->Running('composer', $project['path']))
             fail('Wait for the Composer job that\'s running in this app to finish.');
-        $name = strtolower(trim((string)($b['name'] ?? '')));
-        $adding = $path === '/api/plugins/add';
-        if ($adding && trim((string)($b['repository'] ?? '')) === '' && ($listed = $market->Find($name)) !== null)
+        $dev = true;
+        if ($adding && ($listed = $market->Find($name)) !== null)
         {
-            // From a marketplace source: its Git repository and version come from the list.
-            $b['repository'] = $listed['repository'];
-            $b['constraint'] = trim((string)($b['constraint'] ?? '')) ?: $listed['constraint'];
+            // From a marketplace source: its Git repository, version and how it's added come from the list.
+            if (trim((string)($b['repository'] ?? '')) === '')
+            {
+                $b['repository'] = $listed['repository'];
+                $b['constraint'] = trim((string)($b['constraint'] ?? '')) ?: $listed['constraint'];
+            }
+            $dev = $listed['install'] !== 'require';
         }
         $steps = $adding
-            ? Plugins::AddSteps($project, $name, $b['repository'] ?? null, $b['constraint'] ?? null)
+            ? Plugins::AddSteps($project, $name, $b['repository'] ?? null, $b['constraint'] ?? null, $dev)
             : Plugins::RemoveSteps($project, $name);
         json_out(['job' => $jobs->Start(($adding ? 'Add ' : 'Remove ') . $name . ' · ' . $project['name'], $steps, ['kind' => 'composer', 'project' => $project['path']])]);
     }
