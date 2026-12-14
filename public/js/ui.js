@@ -244,6 +244,40 @@ function wireSidebar() {
   qsa('[data-fetch-all]').forEach((b) => b.addEventListener('click', () => syncAll('/api/git/fetch-all')));
   qsa('[data-pull-all]').forEach((b) => b.addEventListener('click', () => syncAll('/api/git/pull-all')));
   loadSync();
+  // Groups open or folded as you left them; the one with the app you're on is always open.
+  const folded = load('xd-folded-groups', []);
+  qsa('[data-app-group]').forEach((g) => {
+    if (folded.includes(g.dataset.appGroup) && !qs('.app-link.active', g)) g.open = false;
+    g.addEventListener('toggle', () => {
+      if (qs('.sidebar.filtering')) return;
+      save('xd-folded-groups', qsa('[data-app-group]').filter((x) => !x.open).map((x) => x.dataset.appGroup));
+    });
+  });
+  const filter = qs('[data-apps-filter]');
+  filter?.addEventListener('input', () => {
+    const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const bar = qs('.sidebar');
+    bar.classList.toggle('filtering', words.length > 0);
+    let any = false;
+    qsa('[data-app-group]').forEach((g) => {
+      let n = 0;
+      qsa('.app-link', g).forEach((li) => {
+        const hit = words.every((w) => li.dataset.appName.toLowerCase().includes(w));
+        li.hidden = !hit;
+        if (hit) n++;
+      });
+      g.hidden = words.length > 0 && n === 0;
+      if (words.length) g.open = true;
+      any ||= n > 0;
+    });
+    if (!words.length) qsa('[data-app-group]').forEach((g) => { g.open = !load('xd-folded-groups', []).includes(g.dataset.appGroup) || !!qs('.app-link.active', g); });
+    const none = qs('[data-apps-none]');
+    if (none) none.hidden = any;
+  });
+  filter?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { filter.value = ''; filter.dispatchEvent(new Event('input')); }
+    if (e.key === 'Enter') { const first = qsa('.app-link').find((li) => !li.hidden); if (first) location.href = qs('a', first).href; }
+  });
   qsa('[data-forget]').forEach((b) => b.addEventListener('click', async () => {
     await api('/api/projects/remove', { path: b.dataset.forget });
     b.closest('li').remove();

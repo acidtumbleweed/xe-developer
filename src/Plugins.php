@@ -54,16 +54,6 @@ final class Plugins
         return $out;
     }
 
-    /** The marketplace's plugins, each marked with whether this app has it. */
-    public static function Catalogue(string $root, array $plugins): array
-    {
-        $have = array_column(self::Installed($root), null, 'name');
-        foreach ($plugins as &$p)
-            $p['installed'] = isset($have[$p['name']]);
-        unset($p);
-        return $plugins;
-    }
-
     public static function ValidName(string $name): bool
     {
         return (bool)preg_match('~^[a-z0-9]([_.\-]?[a-z0-9]+)*/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$~', $name);

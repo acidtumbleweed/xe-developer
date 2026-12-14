@@ -2,8 +2,10 @@
 // picked out on top of HTML, components from the app and its plugins to insert or complete, and a compile check on
 // every save of a template, with the problem lines marked.
 import { api, get, toast, qs, qsa, load, save } from './ui.js';
+import { wireRun } from './run.js';
 
 const root = qs('.ide');
+if (root.dataset.running !== undefined && qs('[data-run]')) wireRun(root);
 const p = root.dataset.project;
 const hints = JSON.parse(root.dataset.hints || '{}');
 const treeBox = qs('[data-tree]');

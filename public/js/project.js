@@ -1,18 +1,13 @@
 // One app: run (and stop), build, doctor, Composer, plugins.
 import { api, get, toast, watchJob, qs, qsa, load, save } from './ui.js';
 import { loadGit } from './git.js';
-import { runInTerminal } from './terminal.js';
+import { wireRun } from './run.js';
+import { esc, KIND_ICON, card, detailHead, removeQuestion, searchText, xepressHow } from './listing.js';
 
 const root = qs('[data-project]');
 const p = root.dataset.project;
 const isConsole = !!root.dataset.console && root.dataset.console !== 'false';
 const isSite = root.dataset.site === '1';
-let siteUrl = root.dataset.siteUrl || '';
-const openSiteBtn = qs('[data-open-site]');
-const previewSiteBtn = qs('[data-preview-site]');
-const runBtn = qs('[data-run]');
-const stopBtn = qs('[data-stop]');
-let runningId = root.dataset.running || '';
 
 // region tabs
 
@@ -25,62 +20,11 @@ function showTab(name) {
   if (name === 'git') loadGit();
 }
 tabs.forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
-showTab(tabs.some((t) => t.dataset.tab === load('xe-developer.tab', '')) ? load('xe-developer.tab', '') : 'overview');
 
 // endregion
 
-// region running it
+const runner = wireRun(root);
 
-function showRunning() {
-  runBtn.hidden = !!runningId;
-  stopBtn.hidden = !runningId;
-  if (openSiteBtn) openSiteBtn.hidden = !runningId;
-  if (previewSiteBtn) previewSiteBtn.hidden = !runningId;
-}
-
-/** A site in the browser: the desktop's own (phpxe-desktop opens other addresses there), else a new tab. */
-function openSite() {
-  if (window.phpxe?.shell) window.phpxe.shell.open(siteUrl).catch((err) => toast(err.message, 'error'));
-  else window.open(siteUrl, '_blank', 'noopener');
-}
-openSiteBtn?.addEventListener('click', openSite);
-
-/**
- * A site in a preview window: phpxe-desktop's browser window (another site, no bridge), one per address; asked again =
- * that window reloaded and brought forward. An older phpxe-desktop (no browser windows) or a browser tab: the browser.
- */
-async function previewSite() {
-  const w = window.phpxe?.window;
-  if (!w) return openSite();
-  const label = 'site-' + (new URL(siteUrl).port || '80');
-  try {
-    if ((await w.list()).some((x) => x.label === label)) {
-      await w.reload({ label });
-      await w.focus({ label });
-      return;
-    }
-    await w.open(siteUrl, { browser: true, label, title: root.dataset.name || siteUrl, width: 1200, height: 820 });
-  } catch (err) {
-    toast('This phpxe-desktop can\'t show other sites in a window (0.5.11 or newer can): opening your browser.');
-    openSite();
-  }
-}
-previewSiteBtn?.addEventListener('click', previewSite);
-
-/** Waits for PHP's server to answer (up to ~6 s), then shows the site as the Run options say. */
-async function showWhenUp(show) {
-  if (show === 'none') return;
-  for (let i = 0; i < 40; i++) {
-    try {
-      await fetch(siteUrl, { mode: 'no-cors', cache: 'no-store' });
-      return show === 'browser' ? openSite() : previewSite();
-    } catch {
-      await new Promise((ok) => setTimeout(ok, 150));
-    }
-    if (!runningId) return;
-  }
-}
-qs('[data-open-site-link]')?.addEventListener('click', (e) => { e.preventDefault(); if (runningId) openSite(); else toast('Serve it first (▶ Serve).'); });
 qs('[data-make-desktop]')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target.elements;
@@ -92,48 +36,6 @@ qs('[data-make-desktop]')?.addEventListener('submit', async (e) => {
     toast(err.message, 'error');
   }
 });
-showRunning();
-
-runBtn.addEventListener('click', async () => {
-  runBtn.disabled = true;
-  try {
-    const r = await api('/api/projects/run', { p });
-    if (r.terminal) {
-      // A command-line app: typed into a new terminal, where it reads and writes and you can stop it with Ctrl+C.
-      await runInTerminal(r.terminal, r.title);
-      return;
-    }
-    runningId = r.job;
-    showRunning();
-    if (r.url) {
-      siteUrl = r.url;
-      toast(`Serving at ${r.url}: 🗔 Preview shows it in a window, Browser ↗ in your browser. Save a file and reload the page.`);
-      showWhenUp(r.show || 'window');
-    } else toast('It opens in its own window: it reloads when you save files, and F12 opens the inspector.');
-    watchJob(r.job, { onDone: () => { runningId = ''; showRunning(); } });
-  } catch (err) {
-    toast(err.message, 'error');
-  } finally {
-    runBtn.disabled = false;
-  }
-});
-
-stopBtn.addEventListener('click', async () => {
-  stopBtn.disabled = true;
-  try { await api('/api/jobs/stop', { id: runningId }); } catch (err) { toast(err.message, 'error'); }
-  runningId = '';
-  showRunning();
-  stopBtn.disabled = false;
-});
-
-// The assistant ran or stopped this app.
-window.addEventListener('xe:run', (e) => {
-  if (e.detail.p !== p) return;
-  runningId = e.detail.job || '';
-  showRunning();
-});
-
-if (runningId) watchJob(runningId, { onDone: () => { runningId = ''; showRunning(); } }).then(() => {});
 
 async function job(url, body, reloadAfter = true) {
   try {
@@ -167,64 +69,110 @@ qs('[data-forget-project]').addEventListener('click', async () => {
 
 // endregion
 
-// region plugins
+// region plugins: the marketplace as this app sees it (only the kinds it can take), what's in it and what isn't
 
-let pluginsLoaded = false;
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let pdata = null;
+let ppicked = '';
+let pshow = load('xd-plugins-show', 'installed');
+const pgrid = qs('[data-pgrid]');
+const pdetail = qs('[data-pdetail]');
+const pkind = qs('[data-pkind]');
+const psearch = qs('[data-psearch]');
 
 async function loadPlugins(force = false) {
-  if (pluginsLoaded && !force) return;
-  pluginsLoaded = true;
-  const installedBox = qs('[data-installed]');
-  const catBox = qs('[data-catalogue]');
-  let data;
+  if (pdata && !force) return;
   try {
-    data = await get('/api/plugins?p=' + encodeURIComponent(p));
+    pdata = await get('/api/plugins?p=' + encodeURIComponent(p));
   } catch (err) {
-    installedBox.innerHTML = `<p class="bad">${esc(err.message)}</p>`;
+    pgrid.innerHTML = `<li class="bad">${esc(err.message)}</li>`;
     return;
   }
-  installedBox.innerHTML = data.installed.length ? data.installed.map((pl) => `
-    <div class="plugin-row">
-      <div class="plugin-head">
-        <strong>${esc(pl.name)}</strong> <span class="tag">${esc(pl.version)}</span>
-        ${pl.prefix ? `<span class="muted small">prefix <code>${esc(pl.prefix)}</code></span>` : ''}
-        ${pl.direct ? `<button type="button" class="small danger-text link-button" data-remove-plugin="${esc(pl.name)}">Remove</button>` : '<span class="muted small">(brought in by another package)</span>'}
-      </div>
-      ${pl.description ? `<p class="muted small">${esc(pl.description)}</p>` : ''}
-      <ul class="chips">${pl.components.map((c) => `<li><span class="chip plugin">&lt;${esc(c)}&gt;</span></li>`).join('') || '<li class="muted small">No components</li>'}</ul>
-    </div>`).join('') : '<p class="muted">No phpxe plugins in this app yet.</p>';
-  catBox.innerHTML = `<ul class="catalogue">${data.catalogue.map((pl) => `
-    <li>
-      <span><strong>${esc(pl.icon)} ${esc(pl.title)}</strong> <span class="muted small mono">${esc(pl.name)}</span> <span class="tag">${esc(pl.source)}</span><br><span class="muted small">${esc(pl.description)}</span></span>
-      ${pl.installed ? '<span class="good small">Added ✓</span>' : `<button type="button" data-add-plugin-name="${esc(pl.name)}">Add</button>`}
-    </li>`).join('') || '<li class="muted">Your sources list no plugins.</li>'}</ul>
-    <p class="small"><a href="/plugins">Browse the marketplace and manage its sources →</a></p>`;
+  const k = pkind.value;
+  pkind.innerHTML = '<option value="">Every kind</option>' + pdata.fits.map((x) => `<option value="${esc(x)}">${KIND_ICON[x] || ''} ${esc(pdata.kinds[x])}</option>`).join('');
+  pkind.value = pdata.fits.includes(k) ? k : '';
+  pkind.hidden = pdata.fits.length < 2;
+  const note = qs('[data-pnote]');
+  note.hidden = pdata.installed;
+  note.textContent = pdata.installed ? '' : 'Its packages aren\'t installed yet (Overview → composer install): Composer plugins can be added after that.';
+  if (!pdata.plugins.some((x) => x.have) && pshow === 'installed') pshow = 'available';
+  drawPlugins();
 }
 
-async function pluginJob(url, body) {
+function pshown() {
+  const words = psearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+  return pdata.plugins.filter((x) => (pshow === 'installed' ? !!x.have : !x.have)
+    && (!pkind.value || x.kind === pkind.value)
+    && words.every((w) => searchText(x, pdata.kinds).includes(w)));
+}
+
+function drawPlugins() {
+  qsa('[data-pshow]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.pshow === pshow)));
+  const n = pdata.plugins.filter((x) => x.have).length;
+  qs('[data-pcount="installed"]').textContent = n;
+  qs('[data-pcount="available"]').textContent = pdata.plugins.length - n;
+  const list = pshown();
+  pgrid.innerHTML = list.map((x) => card(x, pdata.kinds, {
+    picked: x.key === ppicked,
+    badge: x.have ? `<span class="tag good-tag">${esc(x.have.version || 'in it')} ✓</span>` : '',
+  })).join('') || `<li class="muted">${pshow === 'installed' ? 'Nothing here yet: see Available.' : 'Nothing else to add from your sources.'}</li>`;
+  qsa('[data-pick]', pgrid).forEach((b) => b.addEventListener('click', () => { ppicked = ppicked === b.dataset.pick ? '' : b.dataset.pick; drawPlugins(); }));
+  drawPluginDetail();
+}
+
+function drawPluginDetail() {
+  const x = pdata.plugins.find((y) => y.key === ppicked);
+  pdetail.hidden = !x;
+  if (!x) return;
+  let action;
+  if (x.kind === 'xepress') action = xepressHow(x);
+  else if (x.have) action = x.have.direct
+    ? `<p class="good small">In this app: ${esc(x.have.version)} ✓</p><button type="button" class="danger" data-premove>Remove</button>`
+    : '<p class="muted small">In this app through another package.</p>';
+  else if (x.kind !== 'service' && !pdata.installed) action = '<p class="muted small">Run composer install first (Overview).</p>';
+  else action = `<button type="button" class="primary" data-padd>Add to this app</button>`;
+  pdetail.innerHTML = detailHead(x, pdata.kinds) + `<div class="detail-actions">${action}</div>`;
+  qs('[data-close]', pdetail).addEventListener('click', () => { ppicked = ''; drawPlugins(); });
+  qs('[data-padd]', pdetail)?.addEventListener('click', (e) => pluginChange('/api/plugins/add', x, e.currentTarget));
+  qs('[data-premove]', pdetail)?.addEventListener('click', (e) => { if (confirm(removeQuestion(x))) pluginChange('/api/plugins/remove', x, e.currentTarget); });
+}
+
+async function pluginChange(url, x, btn) {
+  btn.disabled = true;
   try {
-    const r = await api(url, { p, ...body });
-    const done = await watchJob(r.job);
-    if (done?.state === 'ok') { toast('Done: the app is built again with it.'); loadPlugins(true); }
+    const r = await api(url, { p, name: x.name, kind: x.kind });
+    if (r.message) toast(r.message);
+    else {
+      const done = await watchJob(r.job);
+      if (done?.state !== 'ok') return;
+      toast(url.endsWith('add') ? `${x.title} is in the app, and it's built again.` : 'Removed, and the app is built again.');
+    }
+    pshow = url.endsWith('add') ? 'installed' : pshow;
+    await loadPlugins(true);
   } catch (err) {
     toast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
   }
 }
 
-document.addEventListener('click', (e) => {
-  const add = e.target.closest('[data-add-plugin-name]');
-  if (add) { add.disabled = true; pluginJob('/api/plugins/add', { name: add.dataset.addPluginName }); }
-  const remove = e.target.closest('[data-remove-plugin]');
-  if (remove && confirm(`Remove ${remove.dataset.removePlugin}? Pages that use its components won't build until you change them.`)) {
-    pluginJob('/api/plugins/remove', { name: remove.dataset.removePlugin });
-  }
-});
+qsa('[data-pshow]').forEach((t) => t.addEventListener('click', () => { pshow = t.dataset.pshow; save('xd-plugins-show', pshow); drawPlugins(); }));
+pkind.addEventListener('change', drawPlugins);
+psearch.addEventListener('input', drawPlugins);
 
-qs('[data-add-plugin]').addEventListener('submit', (e) => {
+qs('[data-add-plugin]')?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const f = e.target.elements;
-  pluginJob('/api/plugins/add', { name: f.name.value.trim(), repository: f.repository.value.trim(), constraint: f.constraint.value.trim() });
+  const f = e.currentTarget.elements;
+  const btn = qs('button', e.currentTarget);
+  btn.disabled = true;
+  try {
+    const r = await api('/api/plugins/add', { p, name: f.name.value.trim(), repository: f.repository.value.trim(), constraint: f.constraint.value.trim() });
+    const done = await watchJob(r.job);
+    if (done?.state === 'ok') { toast('Added, and the app is built again.'); e.target.reset(); pshow = 'installed'; loadPlugins(true); }
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 // endregion
@@ -355,7 +303,10 @@ oform.addEventListener('submit', async (e) => {
   }
   dialog.close();
   toast('Saved.');
-  if (go) (optionsFor === 'run' ? (runningId ? null : runBtn) : qs('[data-build]'))?.click();
+  if (go) (optionsFor === 'run' ? (runner.running() ? null : qs('[data-run]')) : qs('[data-build]'))?.click();
 });
 
 // endregion
+
+// Last, so everything the first tab needs is set up.
+showTab(tabs.some((t) => t.dataset.tab === load('xe-developer.tab', '')) ? load('xe-developer.tab', '') : 'overview');

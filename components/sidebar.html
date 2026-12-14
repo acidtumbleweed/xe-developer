@@ -13,18 +13,25 @@
             <button type="button" class="icon-button" data-pull-all title="Pull all: bring every app up to date with its remote (fast-forward only)">⇣</button>
         </if>
     </div>
-    <ul class="apps">
-        <foreach collection="{sidebar[apps]}" as="app">
-            <li class="app-link" class:active="{app[active]}" class:missing="{app[missing]}">
-                <a href="{app[url]}" title="{app[path]}">
-                    <span class="nav-icon" aria-hidden="true"><if cond="{app[missing]}">?<elseif cond="{app[kind]}" eq="xepress" />📰<elseif cond="{app[kind]}" eq="console" />⌨️<elseif cond="{app[kind]}" eq="source" />⚒<elseif cond="{app[kind]}" eq="site" />🌐<else />▢</if></span>
-                    <span class="app-text"><span class="app-name">{app[name]}</span><span class="app-detail">{app[detail]}</span></span>
-                    <span class="sync" data-sync="{app[path]}" hidden></span>
-                </a>
-                <if cond="{app[missing]}"><button type="button" class="icon-button" data-forget="{app[path]}" title="Take it off the list (its folder is gone)">✕</button></if>
-            </li>
-        </foreach>
-    </ul>
+    <if cond="{sidebar[many]}"><input type="search" class="apps-filter" placeholder="Find an app…" data-apps-filter aria-label="Find an app"></if>
+    <foreach collection="{sidebar[groups]}" as="group">
+        <details class="app-group" open data-app-group="{group[key]}">
+            <summary><span>{group[title]}</span> <span class="count">{group[count]}</span></summary>
+            <ul class="apps">
+                <foreach collection="{group[apps]}" as="app">
+                    <li class="app-link" class:active="{app[active]}" class:missing="{app[missing]}" data-app-name="{app[name]} {app[detail]}">
+                        <a href="{app[url]}" title="{app[path]}">
+                            <span class="nav-icon" aria-hidden="true"><if cond="{app[missing]}">?<elseif cond="{app[kind]}" eq="xepress" />📰<elseif cond="{app[kind]}" eq="console" />⌨️<elseif cond="{app[kind]}" eq="source" />⚒<elseif cond="{app[kind]}" eq="site" />🌐<else />▢</if></span>
+                            <span class="app-name">{app[name]}</span>
+                            <span class="sync" data-sync="{app[path]}" hidden></span>
+                        </a>
+                        <if cond="{app[missing]}"><button type="button" class="icon-button" data-forget="{app[path]}" title="Take it off the list (its folder is gone)">✕</button></if>
+                    </li>
+                </foreach>
+            </ul>
+        </details>
+    </foreach>
+    <p class="hint" data-apps-none hidden>No app matches.</p>
     <if not cond="{sidebar[apps]}"><p class="hint">Make a new app, or open one you have.</p></if>
     <button type="button" class="link-button" data-open-app>Open an app's folder…</button>
 </nav>

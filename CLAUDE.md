@@ -35,7 +35,13 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   itself; a xepress list is read by `FromXepress`) and a `key` = kind:name (picks, dedupe; Packagist's copy of a listed
   package is dropped). A plugin/library/service we make = an entry in marketplace/plugins.json. Adding takes
   repository/constraint/install from the listing; /api/market marks each listing's apps (`Plugins::Installed/
-  Packages/Services`).
+  Packages/Services`). An app's Plugins tab = GET /api/plugins?p= (`fits` = the kinds it can take: Composer kinds with a
+  composer.json, service with a phpxe-desktop.json, xepress for xepress; each listing's `have`), drawn by project.js with
+  listing.js (shared with plugins.js: `card`, `detailHead`).
+- **Sidebar** = `sidebar()` in index.php (groups apps/sites/sources/missing, A–Z, Composer names shortened) +
+  components/sidebar.html + `wireSidebar()` in ui.js (fold state `xd-folded-groups`, filter `data-apps-filter`).
+  Run/Serve/Stop = `wireRun(root)` in run.js on the app's page AND the editor (root's data-running/site/site-url/name;
+  /edit passes `running` and `siteUrl` like /project).
 - **Run/Build options** = `Projects::Options/SaveOptions` (setting `options:<path>`), `RunArgv/BuildArgv/BuiltFile`;
   a new phpxe-desktop flag = a field there + the dialog in pages/project.html + `preview()` in project.js.
 - **Console projects** (`Projects::Inspect` `console` = manifest kind console, `command` = `Projects::Command`): Run

@@ -85,16 +85,27 @@ select { padding-right: 6px; cursor: pointer; }
 .sync.changed { color: #e6b450; border-style: dashed; border-color: currentColor; }
 .sync.unreleased { color: #6f8fe0; border-color: currentColor; }
 .sync.diverged { color: var(--bad, #ef6461); border-color: currentColor; }
-.app-link { display: flex; align-items: center; border-radius: 6px; border: 1px solid transparent; }
-.app-link a { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; padding: 6px 8px; color: var(--text); text-decoration: none; }
+.app-link { display: flex; align-items: center; border-radius: 6px; position: relative; }
+.app-link a { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; padding: 4px 8px 4px 10px; color: var(--text); text-decoration: none; font-size: 13.5px; }
 .app-link.missing { opacity: 0.5; }
-.app-link.sync-current { border-color: rgb(139 224 155 / 40%); background: rgb(139 224 155 / 8%); }
-.app-link.sync-pending { border-color: rgb(242 195 107 / 45%); background: rgb(242 195 107 / 9%); }
-.app-link.sync-unreleased { border-color: rgb(111 143 224 / 45%); background: rgb(111 143 224 / 9%); }
-.app-link.active.sync-current, .app-link.active.sync-pending, .app-link.active.sync-unreleased { background: #2f333b; }
-.app-text { min-width: 0; display: flex; flex-direction: column; }
-.app-name, .app-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-detail { font-size: 11.5px; color: var(--muted); }
+/* Where it stands with Git, as a thin bar on the left: green = nothing left to do, blue = only a release, yellow = the rest. */
+.app-link::before { content: ""; position: absolute; left: 2px; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: transparent; }
+.app-link.sync-current::before { background: rgb(139 224 155 / 70%); }
+.app-link.sync-pending::before { background: #e6b450; }
+.app-link.sync-unreleased::before { background: #6f8fe0; }
+.app-link .nav-icon { font-size: 13px; }
+.app-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-link .sync { font-size: 10.5px; padding: 0 5px; }
+.apps-filter { margin: 0 4px 6px; padding: 5px 8px; font-size: 13px; }
+.app-group { margin-bottom: 4px; }
+.app-group > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 11px;
+    text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); border-radius: 6px; user-select: none; }
+.app-group > summary::-webkit-details-marker { display: none; }
+.app-group > summary::before { content: "▸"; font-size: 10px; transition: transform 0.15s; }
+.app-group[open] > summary::before { transform: rotate(90deg); }
+.app-group > summary:hover { color: var(--text); }
+.app-group > summary .count { margin-left: auto; font-variant-numeric: tabular-nums; opacity: 0.8; }
+.sidebar.filtering .app-group > summary { display: none; }
 
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
 .page-head { padding: 22px 28px 14px; border-bottom: 1px solid var(--line); }
@@ -393,6 +404,7 @@ button.chip.flow:hover:not(:disabled) { background: #3c2626; }
 .market-card:hover { border-color: #4b4f58; }
 .market-card.picked { border-color: var(--accent); }
 .market-icon { width: 42px; height: 42px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; border-radius: 9px; background: var(--raise); }
+.market-meta, .market-text > .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .market-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .market-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: #c9ccd2; }
 .mono { font-family: var(--code); }
@@ -515,3 +527,10 @@ html.ai-open .app, html.ai-open .ide { margin-right: min(440px, 92vw); }
 /* A site's "Also a desktop app?" form */
 .make-desktop { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .make-desktop .field { flex: 1; min-width: 160px; margin: 0; }
+
+/* an app's Plugins tab */
+.tabs.seg { border: 0; }
+.add-by-name { margin-top: 18px; }
+.add-by-name > summary { cursor: pointer; color: var(--muted); }
+.detail-actions { margin-top: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ide-bar [data-run], .ide-bar [data-stop] { white-space: nowrap; }

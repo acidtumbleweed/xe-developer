@@ -75,9 +75,9 @@ xe-market checks against the public key in its listing.
 | **Plugins** | The marketplace: components, libraries, desktop services and xepress plugins from every source; kinds, search, tags, which apps have each, Add / Remove per app; **Sources** tab |
 | **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
 | **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app or phpxe site is added to your list); one-click clones of phpxe and phpxe-desktop |
-| **An app** | Run ⚙ and Build ⚙ (with saved options), 🚀 Release (opens it in xe-deploy), Edit files, Doctor; tabs Overview, Git, Plugins, Manifest |
-| **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines |
-| **Your apps** (sidebar) | Each app's Git state as of its last fetch: ✓ up to date, ↓n out of date (to pull), ↑n not pushed, both = diverged, `local` = no remote branch, • = changes not committed (hover for details). ⟳ **Fetch all** asks every remote; ⇣ **Pull all** brings every app up to date, fast-forward only (one with commits of its own is left for its Git tab). One that fails doesn't stop the rest |
+| **An app** | Run ⚙ and Build ⚙ (with saved options), 🚀 Release (opens it in xe-deploy), Edit files, Doctor; tabs Overview, Git, Plugins (the marketplace as this app sees it: only the kinds it can take, **In this app** / **Available**, Add / Remove), Manifest |
+| **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines; ▶ Run / Serve and ■ Stop (and a site's Preview / Browser) in its bar |
+| **Your apps** (sidebar) | Grouped (Apps, Sites, phpxe sources), A–Z, one line each (hover for the folder); groups fold and stay folded; **Find an app…** with more than 8 (Enter opens the first). A bar on the left = Git: green nothing to do, blue only a release, yellow the rest. Each app's Git state as of its last fetch: ✓ up to date, ↓n out of date (to pull), ↑n not pushed, both = diverged, `local` = no remote branch, • = changes not committed (hover for details). ⟳ **Fetch all** asks every remote; ⇣ **Pull all** brings every app up to date, fast-forward only (one with commits of its own is left for its Git tab). One that fails doesn't stop the rest |
 | **Terminal** | Ctrl+` on any page: real shells docked at the bottom, tabs per app, they keep running between pages |
 | **✨ Assistant** | Ctrl+K on any page: type commands (run, build, stop, check, open, pull, push, commit) or ask the AI, through xe-agent (below) |
 
@@ -239,7 +239,7 @@ To list a new plugin of ours: add it to `marketplace/plugins.json` and push.
 | --- | --- |
 | `public/index.php` | The front controller: pages and the JSON API (`/api/…`); POSTs need the `X-Xe-Developer: 1` header and a local Host |
 | `pages/`, `components/` | phpxe templates, compiled into `build/` (`composer build`) |
-| `public/js/` | One module per page + `ui.js` (shared), `terminal.js` (the dock), `git.js` (the Git tab), `editor.js` |
+| `public/js/` | One module per page + `ui.js` (shared, incl. the sidebar), `terminal.js` (the dock), `git.js` (the Git tab), `editor.js`, `run.js` (Run/Serve/Stop on the app's page and in the editor), `listing.js` (a marketplace card and details, for the Plugins page and an app's Plugins tab) |
 | `src/Store.php` | SQLite: settings and your apps list |
 | `src/Proc.php` | Running programs (clean environment, `PhpArgv()` for our own PHP scripts, `AppPhp()` for your apps' builds) |
 | `src/Jobs.php`, `bin/job.php` | Background jobs (installs, builds, clones…) with logs the page follows |

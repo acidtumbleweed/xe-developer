@@ -116,23 +116,48 @@ function project_at(Store $store, ?string $p): array
 }
 
 /** The sidebar: your apps (missing folders marked). */
+/**
+ * The sidebar: the pages, then your apps in groups (desktop apps, websites, phpxe sources; folders that are gone last),
+ * each group A–Z so a name stays where you saw it.
+ */
 function sidebar(Store $store, ?string $active, string $page): array
 {
-    $apps = [];
+    $groups = ['apps' => [], 'sites' => [], 'sources' => [], 'missing' => []];
     foreach ($store->Projects() as $p)
     {
         $info = Projects::Inspect($p);
-        $apps[] = [
+        $kind = $info === null ? 'missing' : (!empty($info['source']) ? 'source' : (!empty($info['console']) ? 'console' : (!empty($info['site']) && $info['kind'] !== 'xepress' ? 'site' : $info['kind'])));
+        $group = match (true)
+        {
+            $info === null => 'missing',
+            !empty($info['source']) => 'sources',
+            !empty($info['site']) => 'sites',
+            default => 'apps',
+        };
+        $name = (string)($info['name'] ?? basename($p));
+        $groups[$group][] = [
             'path' => $p,
-            'name' => $info['name'] ?? basename($p),
+            // a Composer name like vendor/app reads as its last part
+            'name' => str_contains($name, '/') ? substr(strrchr($name, '/'), 1) : $name,
             'detail' => home_short($p),
             'url' => link_to('/project', ['p' => $p]),
-            'kind' => $info === null ? 'missing' : (!empty($info['source']) ? 'source' : (!empty($info['console']) ? 'console' : (!empty($info['site']) && $info['kind'] !== 'xepress' ? 'site' : $info['kind']))),
+            'kind' => $kind,
             'missing' => $info === null,
             'active' => $p === $active,
         ];
     }
-    return ['apps' => $apps, 'home' => $page === 'home', 'new' => $page === 'new', 'github' => $page === 'github', 'plugins' => $page === 'plugins', 'runtimes' => $page === 'runtimes'];
+    $titles = ['apps' => 'Apps', 'sites' => 'Sites', 'sources' => 'phpxe sources', 'missing' => 'Folders not found'];
+    $out = [];
+    $all = [];
+    foreach ($groups as $key => $apps)
+    {
+        if (!$apps)
+            continue;
+        usort($apps, fn($a, $b) => strnatcasecmp($a['name'], $b['name']));
+        $out[] = ['key' => $key, 'title' => $titles[$key], 'count' => count($apps), 'apps' => $apps, 'open' => true];
+        array_push($all, ...$apps);
+    }
+    return ['apps' => $all, 'groups' => $out, 'many' => count($all) > 8, 'home' => $page === 'home', 'new' => $page === 'new', 'github' => $page === 'github', 'plugins' => $page === 'plugins', 'runtimes' => $page === 'runtimes'];
 }
 
 function project_view(array $project): array
@@ -276,6 +301,8 @@ try
                 $pluginComponents[] = ['name' => $c, 'plugin' => $pl['name']];
         page('edit', [
             'project' => project_view($project),
+            'running' => ($jobs->Running('run', $project['path']) ?? [])['id'] ?? '',
+            'siteUrl' => !empty($project['site']) ? 'http://127.0.0.1:' . Projects::SitePort($project['path'], Projects::Options($store, $project['path'])['run']) . '/' : '',
             'file' => (string)($_GET['f'] ?? ''),
             'hints' => json_encode([
                 'components' => array_column($components, 'name'),
@@ -816,8 +843,46 @@ try
 
     if ($method === 'GET' && $path === '/api/plugins')
     {
+        // One app's view of the marketplace: the kinds it can take, every listing of those kinds with what this app
+        // has (`have`: version, direct), and plugins it has that no source lists.
         $project = project_at($store, $_GET['p'] ?? null);
-        json_out(['installed' => Plugins::Installed($project['path']), 'catalogue' => Plugins::Catalogue($project['path'], $market->Plugins())]);
+        $root = $project['app'] ?? $project['path'];
+        $desktop = is_file($project['path'] . '/phpxe-desktop.json');
+        $composer = is_file("$root/composer.json");
+        $fits = array_values(array_filter(array_keys(Marketplace::KINDS), fn($k) => match ($k)
+        {
+            'components', 'library' => $composer,
+            'service' => $desktop,
+            'xepress' => $project['kind'] === 'xepress',
+        }));
+        $packages = Plugins::Packages($root);
+        $services = $desktop ? Plugins::Services($project['path']) : [];
+        $components = array_column(Plugins::Installed($root), null, 'name');
+        $plugins = [];
+        $listed = [];
+        foreach ($market->Plugins() as $pl)
+        {
+            if (!in_array($pl['kind'], $fits, true) || ($pl['kind'] === 'service' && $pl['name'] === $project['id']))
+                continue;
+            $have = match ($pl['kind'])
+            {
+                'components', 'library' => isset($packages[$pl['name']]) ? ['version' => $packages[$pl['name']]['version'], 'direct' => $packages[$pl['name']]['direct']] : null,
+                'service' => isset($services[$pl['name']]) ? ['version' => $services[$pl['name']], 'direct' => true] : null,
+                default => null,
+            };
+            $plugins[] = $pl + ['have' => $have];
+            $listed[$pl['name']] = true;
+        }
+        foreach ($components as $name => $c)
+            if (!isset($listed[$name]))
+                $plugins[] = Marketplace::Clean(['name' => $name, 'description' => $c['description'], 'prefix' => $c['prefix'], 'components' => $c['components'], 'homepage' => $c['homepage']])
+                    + ['source' => 'This app', 'sourceUrl' => '', 'have' => ['version' => $c['version'], 'direct' => $c['direct']]];
+        json_out([
+            'plugins' => $plugins,
+            'kinds' => array_map(fn($k) => $k[0], Marketplace::KINDS),
+            'fits' => $fits,
+            'installed' => is_dir("$root/vendor"),
+        ]);
     }
 
     // The marketplace page: every source's plugins, and which of your apps have each.

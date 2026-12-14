@@ -2,13 +2,11 @@
 // plugins), search and filters, a plugin's details with Add/Remove for each of your apps that can take it; the
 // Sources tab manages where plugins come from.
 import { api, get, toast, watchJob, qs, qsa, load, save } from './ui.js';
-
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc, KIND_ICON, card, detailHead, removeQuestion, searchText, xepressHow as howXepress } from './listing.js';
 let data = null;
 let picked = '';
 let tag = '';
 let kind = load('xd-market-kind', '');
-const KIND_ICON = { components: '🧩', library: '📚', service: '🖥️', xepress: '📰' };
 const search = qs('[data-search]');
 const sourceSel = qs('[data-source-filter]');
 const appSel = qs('[data-app-filter]');
@@ -73,23 +71,17 @@ function shown() {
     if (sourceSel.value && p.source !== sourceSel.value) return false;
     if (appSel.value === '*' && !p.apps.length) return false;
     if (appSel.value && appSel.value !== '*' && !p.apps.some((a) => a.path === appSel.value)) return false;
-    const text = [p.name, p.title, p.description, p.author, data.kinds[p.kind], ...p.tags, ...p.components].join(' ').toLowerCase();
+    const text = searchText(p, data.kinds);
     return words.every((w) => text.includes(w));
   });
 }
 
 function draw() {
   const list = shown();
-  grid.innerHTML = list.map((p) => `
-    <li><button type="button" class="market-card${p.key === picked ? ' picked' : ''}" data-pick="${esc(p.key)}">
-      <span class="market-icon" aria-hidden="true">${esc(p.icon || p.title.slice(0, 1))}</span>
-      <span class="market-text">
-        <span class="market-title"><strong>${esc(p.title)}</strong>${p.apps.length ? ` <span class="tag good-tag">in ${p.apps.length} app${p.apps.length === 1 ? '' : 's'}</span>` : ''}</span>
-        <span class="muted small mono">${esc(p.name)}</span>
-        <span class="market-desc small">${esc(p.description) || '<span class="muted">No description.</span>'}</span>
-        <span class="muted small"><span class="kind-tag">${KIND_ICON[p.kind] || ''} ${esc(data.kinds[p.kind] || p.kind)}</span> · ${esc(p.source)}${p.components.length ? ` · ${p.components.length} components` : ''}${p.downloads ? ` · ${p.downloads.toLocaleString()} installs` : ''}</span>
-      </span>
-    </button></li>`).join('') || '<li class="muted">No plugins match.</li>';
+  grid.innerHTML = list.map((p) => card(p, data.kinds, {
+    picked: p.key === picked,
+    badge: p.apps.length ? `<span class="tag good-tag">in ${p.apps.length} app${p.apps.length === 1 ? '' : 's'}</span>` : '',
+  })).join('') || '<li class="muted">No plugins match.</li>';
   qsa('[data-pick]', grid).forEach((b) => b.addEventListener('click', () => { picked = b.dataset.pick; draw(); }));
   drawDetail();
 }
@@ -98,42 +90,14 @@ function drawDetail() {
   const p = data.plugins.find((x) => x.key === picked);
   detail.hidden = !p;
   if (!p) return;
-  detail.innerHTML = `
-    <div class="card-head">
-      <h2><span aria-hidden="true">${esc(p.icon)}</span> ${esc(p.title)}</h2>
-      <button type="button" class="icon-button" data-close title="Close">✕</button>
-    </div>
-    <p class="mono small">${esc(p.name)}</p>
-    ${p.description ? `<p>${esc(p.description)}</p>` : ''}
-    <dl class="facts">
-      <dt>From</dt><dd>${esc(p.source)}</dd>
-      ${p.author ? `<dt>By</dt><dd>${esc(p.author)}</dd>` : ''}
-      ${p.license ? `<dt>License</dt><dd>${esc(p.license)}</dd>` : ''}
-      <dt>Kind</dt><dd>${KIND_ICON[p.kind] || ''} ${esc(data.kinds[p.kind] || p.kind)}</dd>
-      ${installsFrom(p)}
-      ${p.version ? `<dt>Version</dt><dd>${esc(p.version)}</dd>` : ''}
-      ${Object.entries(p.requires).map(([k, v]) => `<dt>Needs</dt><dd>${esc(k)} ${esc(v)}</dd>`).join('')}
-      ${p.homepage ? `<dt>More</dt><dd><a href="${esc(p.homepage)}" target="_blank" rel="noopener" data-external>${esc(p.homepage.replace(/^https:\/\//, ''))} ↗</a></dd>` : ''}
-    </dl>
-    ${p.components.length ? `<h3>Components</h3><ul class="chips">${p.components.map((c) => `<li><span class="chip plugin">&lt;${esc(c)}&gt;</span></li>`).join('')}</ul>` : ''}
-    ${p.kind === 'xepress' ? xepressHow(p) : `<h3>Your apps</h3>${appsList(p)}`}`;
+  detail.innerHTML = detailHead(p, data.kinds) + (p.kind === 'xepress' ? xepressHow(p) : `<h3>Your apps</h3>${appsList(p)}`);
   qs('[data-close]', detail).addEventListener('click', () => { picked = ''; draw(); });
   qsa('[data-add]', detail).forEach((b) => b.addEventListener('click', () => change('/api/plugins/add', b.dataset.add, p, b)));
   qsa('[data-remove]', detail).forEach((b) => b.addEventListener('click', () => {
-    const what = p.kind === 'service' ? `Take ${p.title} out of this app's requires? The app's code that talks to it stays.`
-      : p.kind === 'library' ? `Remove ${p.name} from this app? Code that uses it stops working until it's changed.`
-        : `Remove ${p.name} from this app? Pages using its components stop building until they're changed.`;
+    const what = removeQuestion(p);
     if (confirm(what))
       change('/api/plugins/remove', b.dataset.remove, p, b);
   }));
-}
-
-// How a listing gets into an app, for the details.
-function installsFrom(p) {
-  if (p.kind === 'service') return `<dt>Adds</dt><dd>a line in the app's <span class="mono small">phpxe-desktop.json</span> requires${p.constraint ? ` (${esc(p.constraint)})` : ''}${p.client ? `, and its client <span class="mono small">lib/${esc(p.clientName)}</span>` : ''}</dd>`;
-  if (p.kind === 'xepress') return p.download ? `<dt>Download</dt><dd><a href="${esc(p.download)}" target="_blank" rel="noopener" data-external>${esc(p.download.split('/').pop())} ↗</a>${p.sha256 ? `<br><span class="mono small muted">sha256 ${esc(p.sha256.slice(0, 16))}…</span>` : ''}</dd>` : '';
-  const how = p.install === 'require' ? 'composer require (the app needs it when it runs)' : 'composer require --dev (built into the app)';
-  return `<dt>Installs from</dt><dd>${p.repository ? `<span class="mono small">${esc(p.repository)}</span>${p.constraint ? ` (${esc(p.constraint)})` : ''}` : 'Packagist'}</dd><dt>As</dt><dd>${esc(how)}</dd>`;
 }
 
 // Your apps, each with Add/Remove where it can take this kind.
@@ -155,13 +119,10 @@ function appsList(p) {
   }).join('')}</ul>`;
 }
 
-// xepress plugins are installed by the site itself (its code gate and admin log), so here: how.
+// xepress plugins: how, and which of your apps are xepress sites.
 function xepressHow(p) {
   const sites = data.apps.filter((a) => a.xepress);
-  return `<h3>Installing it</h3>
-    <p class="small">A xepress site installs its plugins itself: in the site, <strong>Admin → Plugins → Find plugins</strong>. If the site doesn't list it,
-      add this source there: <span class="mono small">${esc(p.sourceUrl)}</span>.</p>
-    ${sites.length ? `<p class="small muted">Your xepress sites: ${sites.map((a) => `<a href="/project?p=${encodeURIComponent(a.path)}">${esc(a.name)}</a>`).join(', ')}.</p>` : ''}`;
+  return howXepress(p) + (sites.length ? `<p class="small muted">Your xepress sites: ${sites.map((a) => `<a href="/project?p=${encodeURIComponent(a.path)}">${esc(a.name)}</a>`).join(', ')}.</p>` : '');
 }
 
 async function change(url, app, p, btn) {

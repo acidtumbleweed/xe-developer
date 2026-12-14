@@ -126,18 +126,26 @@
                 <div data-git><p class="muted">Loading…</p></div>
             </section>
 
-            <section class="tab-panel wide" data-panel="plugins" hidden>
-                <section class="card">
-                    <div class="card-head"><h2>Installed</h2></div>
-                    <div data-installed><p class="muted">Loading…</p></div>
-                </section>
-                <section class="card">
-                    <div class="card-head"><h2>Add a plugin</h2></div>
-                    <p class="muted small">A phpxe plugin is a Composer package of components (like <code>&lt;bulma-button&gt;</code>). It's added as a dev
-                        dependency: <code>phpxe build</code> bundles what it needs, so your built app doesn't carry it.</p>
-                    <div data-catalogue><p class="muted">Loading…</p></div>
+            <section class="tab-panel wide market" data-panel="plugins" hidden>
+                <div class="market-tools">
+                    <nav class="tabs seg" role="tablist" aria-label="Show">
+                        <button type="button" role="tab" data-pshow="installed">In this app <span class="muted" data-pcount="installed"></span></button>
+                        <button type="button" role="tab" data-pshow="available">Available <span class="muted" data-pcount="available"></span></button>
+                    </nav>
+                    <select data-pkind aria-label="Kind"><option value="">Every kind</option></select>
+                    <input type="search" placeholder="Search" data-psearch aria-label="Search plugins">
+                    <a class="button" href="/plugins" title="Every source's plugins, and the sources themselves">Marketplace ↗</a>
+                </div>
+                <p class="muted small" data-pnote hidden></p>
+                <div class="market-body">
+                    <ul class="market-grid" data-pgrid><li class="muted">Loading…</li></ul>
+                    <aside class="card market-detail" data-pdetail hidden></aside>
+                </div>
+                <details class="card add-by-name">
+                    <summary>Add a Composer package by name</summary>
+                    <p class="muted small">For one no source lists. It's added as a dev dependency (<code>phpxe build</code> bundles what a plugin needs);
+                        use the Overview's Composer for code the app needs when it runs.</p>
                     <form class="add-plugin" data-add-plugin>
-                        <h3>Another one</h3>
                         <div class="row">
                             <input type="text" name="name" placeholder="vendor/package" required spellcheck="false" aria-label="Package">
                             <input type="text" name="repository" placeholder="Git address (if it's not on Packagist)" spellcheck="false" aria-label="Git repository">
@@ -145,7 +153,7 @@
                             <button type="submit">Add</button>
                         </div>
                     </form>
-                </section>
+                </details>
             </section>
 
             <section class="tab-panel wide" data-panel="manifest" hidden>
