@@ -632,4 +632,227 @@ final class Activity
     }
 
     // endregion
+
+    // region branches
+
+    public const BRANCHES_PER_REPO = 100;
+    /** How many branches without a pull request are compared with the default branch per repository, at most. */
+    public const COMPARES_PER_REPO = 30;
+
+    /** A branch or tag name as it may appear in a gh api path. */
+    public static function ValidRef(string $ref): bool
+    {
+        return (bool)preg_match('#^[\w][\w./\-]{0,200}$#', $ref) && !str_contains($ref, '..') && !str_ends_with($ref, '.lock') && !str_ends_with($ref, '/');
+    }
+
+    /**
+     * Branches that can go, repository by repository: not the default branch, not protected, no open pull request,
+     * and either left by a pull request that was merged (`merged`) or closed without merging (`closed`), or holding
+     * nothing the default branch hasn't got (`behind`). Branches with work of their own are only counted (`other`).
+     * Each repository also says whether GitHub deletes a merged pull request's branch by itself (`autoDelete`).
+     *
+     * @return array{repos: list<array{repo: string, name: string, default: string, autoDelete: ?bool, branches: list<array>, other: int, error: string}>, total: int, checked: int, rate: ?array}
+     */
+    public function Branches(): array
+    {
+        $repos = $this->Repos();
+        $out = ['repos' => [], 'total' => 0, 'checked' => time(), 'rate' => null];
+        if (!$repos)
+            return $out;
+        if (!GitHub::Installed() && self::$gh === null)
+            throw new \RuntimeException('The GitHub CLI (gh) isn\'t installed: see the GitHub page.');
+        // The branches people have checked out in their apps: offered, but not ticked.
+        $checkedOut = [];
+        foreach ($repos as $r)
+            if ($r['project'] !== null && Git::Available())
+                $checkedOut[strtolower($r['repo'])] = (string)(Git::Status($r['project'])['branch'] ?? '');
+        $paths = [];
+        foreach ($repos as $r)
+        {
+            $paths[] = "repos/{$r['repo']}";
+            $paths[] = "repos/{$r['repo']}/branches?per_page=" . self::BRANCHES_PER_REPO;
+            $paths[] = "repos/{$r['repo']}/pulls?state=open&per_page=30";
+            $paths[] = "repos/{$r['repo']}/pulls?state=closed&sort=updated&direction=desc&per_page=100";
+        }
+        $answers = $this->Fetch($paths);
+        $compares = [];   // [repo index, branch name, path]
+        foreach ($repos as $i => $r)
+        {
+            [$info, $branches, $open, $closed] = array_slice($answers, 4 * $i, 4);
+            $row = ['repo' => $r['repo'], 'name' => $r['name'], 'default' => '', 'autoDelete' => null, 'branches' => [], 'other' => 0, 'error' => ''];
+            if ($info['body'] === null || $branches['body'] === null)
+            {
+                $row['error'] = $info['error'] ?: $branches['error'] ?: 'GitHub didn\'t answer.';
+                $out['repos'][] = $row;
+                continue;
+            }
+            $row['default'] = (string)($info['body']['default_branch'] ?? 'main');
+            $row['autoDelete'] = isset($info['body']['delete_branch_on_merge']) ? (bool)$info['body']['delete_branch_on_merge'] : null;
+            $openHeads = [];
+            foreach ((array)($open['body'] ?? []) as $pr)
+                if (is_array($pr) && isset($pr['head']['ref']))
+                    $openHeads[(string)$pr['head']['ref']] = true;
+            $closedBy = [];   // head ref => the newest closed pull request from it
+            foreach ((array)($closed['body'] ?? []) as $pr)
+                if (is_array($pr) && isset($pr['head']['ref'], $pr['number']) && !isset($closedBy[(string)$pr['head']['ref']]))
+                    $closedBy[(string)$pr['head']['ref']] = $pr;
+            $compared = 0;
+            foreach ((array)$branches['body'] as $b)
+            {
+                if (!is_array($b) || !isset($b['name']) || !self::ValidRef((string)$b['name']))
+                    continue;
+                $name = (string)$b['name'];
+                if ($name === $row['default'] || !empty($b['protected']) || isset($openHeads[$name]))
+                    continue;
+                $item = ['repo' => $r['repo'], 'name' => $name, 'sha' => (string)($b['commit']['sha'] ?? ''), 'reason' => '', 'when' => '', 'pull' => null,
+                    'checkedOut' => ($checkedOut[strtolower($r['repo'])] ?? '') === $name, 'ahead' => 0];
+                if (isset($closedBy[$name]))
+                {
+                    $pr = $closedBy[$name];
+                    $merged = !empty($pr['merged_at']);
+                    $item['reason'] = $merged ? 'merged' : 'closed';
+                    $item['when'] = (string)($merged ? $pr['merged_at'] : ($pr['closed_at'] ?? ''));
+                    $item['pull'] = ['number' => (int)$pr['number'], 'title' => (string)($pr['title'] ?? ''), 'url' => (string)($pr['html_url'] ?? '')];
+                    $row['branches'][] = $item;
+                }
+                elseif ($compared < self::COMPARES_PER_REPO)
+                {
+                    $compared++;
+                    $compares[] = [$i, $item, "repos/{$r['repo']}/compare/" . rawurlencode($row['default']) . '...' . str_replace('%2F', '/', rawurlencode($name))];
+                }
+                else
+                    $row['other']++;
+            }
+            $out['repos'][] = $row;
+        }
+        // Branches with no pull request: the ones the default branch already contains can go; the rest have work of their own.
+        if ($compares)
+        {
+            $answers = $this->Fetch(array_column($compares, 2));
+            foreach ($compares as $k => [$i, $item])
+            {
+                $c = $answers[$k]['body'];
+                $index = null;
+                foreach ($out['repos'] as $n => $row)
+                    if ($row['repo'] === $repos[$i]['repo'])
+                        $index = $n;
+                if ($index === null)
+                    continue;
+                if ($c === null || !in_array($c['status'] ?? '', ['behind', 'identical', 'ahead', 'diverged'], true))
+                {
+                    $out['repos'][$index]['other']++;
+                    continue;
+                }
+                if ((int)($c['ahead_by'] ?? 0) > 0)
+                {
+                    $out['repos'][$index]['other']++;
+                    continue;
+                }
+                $item['reason'] = 'behind';
+                $item['when'] = (string)($c['merge_base_commit']['commit']['committer']['date'] ?? '');
+                $out['repos'][$index]['branches'][] = $item;
+            }
+        }
+        foreach ($out['repos'] as &$row)
+        {
+            usort($row['branches'], fn($a, $b) => strcmp($b['when'], $a['when']));
+            $out['total'] += count($row['branches']);
+        }
+        unset($row);
+        $out['rate'] = $this->rate['remaining'] === null ? null : $this->rate;
+        return $out;
+    }
+
+    /**
+     * Deletes branches (`{repo, name}` each) on GitHub, never a repository's default branch and never one with an open
+     * pull request. Every item gets an answer: what went, and what didn't with why.
+     * @return array{deleted: list<array{repo: string, name: string}>, failed: list<array{repo: string, name: string, error: string}>}
+     */
+    public function DeleteBranches(array $items): array
+    {
+        $want = [];
+        foreach ($items as $it)
+        {
+            $repo = (string)($it['repo'] ?? '');
+            $name = (string)($it['name'] ?? '');
+            if (!self::ValidRepo($repo) || !self::ValidRef($name))
+                throw new \InvalidArgumentException('Which branch? (owner/name and the branch\'s name)');
+            $want["$repo\0$name"] = ['repo' => $repo, 'name' => $name];
+        }
+        if (!$want)
+            throw new \InvalidArgumentException('Tick the branches to delete.');
+        if (count($want) > 200)
+            throw new \InvalidArgumentException('That\'s a lot at once: at most 200 branches.');
+        $repos = array_values(array_unique(array_column($want, 'repo')));
+        $paths = [];
+        foreach ($repos as $repo)
+        {
+            $paths[] = "repos/$repo";
+            $paths[] = "repos/$repo/pulls?state=open&per_page=30";
+        }
+        $answers = $this->Fetch($paths);
+        $defaults = [];
+        $openHeads = [];
+        foreach ($repos as $i => $repo)
+        {
+            $defaults[$repo] = (string)($answers[2 * $i]['body']['default_branch'] ?? '');
+            foreach ((array)($answers[2 * $i + 1]['body'] ?? []) as $pr)
+                if (is_array($pr) && isset($pr['head']['ref']))
+                    $openHeads[$repo][(string)$pr['head']['ref']] = true;
+        }
+        $out = ['deleted' => [], 'failed' => []];
+        $go = [];
+        foreach ($want as $it)
+        {
+            if ($defaults[$it['repo']] === '')
+                $out['failed'][] = $it + ['error' => 'GitHub didn\'t say which branch is the default one, so nothing was deleted there.'];
+            elseif ($it['name'] === $defaults[$it['repo']])
+                $out['failed'][] = $it + ['error' => 'That is the default branch.'];
+            elseif (isset($openHeads[$it['repo']][$it['name']]))
+                $out['failed'][] = $it + ['error' => 'It has an open pull request.'];
+            else
+                $go[] = $it;
+        }
+        if ($go)
+        {
+            $results = self::GhMany(array_map(fn($it) => ['api', '-X', 'DELETE', "repos/{$it['repo']}/git/refs/heads/{$it['name']}"], $go), 60);
+            foreach ($go as $k => $it)
+            {
+                if ($results[$k]['code'] === 0)
+                    $out['deleted'][] = $it;
+                else
+                    $out['failed'][] = $it + ['error' => GitHub::Problem($results[$k]['out'])];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Switches GitHub's "automatically delete head branches" on or off for repositories (`[]` = every one watched):
+     * the branch of a pull request merged by hand goes with it from then on.
+     * @return list<array{repo: string, on: ?bool, error: string}>
+     */
+    public function SetAutoDelete(array $repos, bool $on): array
+    {
+        if (!$repos)
+            $repos = array_map(fn($r) => $r['repo'], $this->Repos());
+        foreach ($repos as $repo)
+            if (!is_string($repo) || !self::ValidRepo($repo))
+                throw new \InvalidArgumentException('Which repository? (owner/name)');
+        $repos = array_values(array_unique($repos));
+        $results = self::GhMany(array_map(fn($repo) => ['api', '-X', 'PATCH', "repos/$repo", '-F', 'delete_branch_on_merge=' . ($on ? 'true' : 'false'), '--jq', '.delete_branch_on_merge'], $repos), 60);
+        $out = [];
+        foreach ($repos as $i => $repo)
+        {
+            $r = $results[$i];
+            $out[] = $r['code'] === 0
+                ? ['repo' => $repo, 'on' => trim($r['out']) === 'true', 'error' => '']
+                : ['repo' => $repo, 'on' => null, 'error' => GitHub::Problem($r['out'])];
+            // The repository's cached answer is stale now.
+            @unlink($this->CacheFile("repos/$repo"));
+        }
+        return $out;
+    }
+
+    // endregion
 }

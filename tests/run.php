@@ -623,6 +623,86 @@ test('Activity::Snapshot: runs, running, pull requests with checks, 304s kept, a
     }
 });
 
+test('Activity::Branches: merged, closed and behind branches offered; the default, protected, open and ahead ones not', function () use ($tmp) {
+    $store = new Store("$tmp/activity3.sqlite");
+    $act = new Activity($store, "$tmp/activity-cache3");
+    $act->Add('acme/app');
+    $act->Add('acme/gone');
+    $calls = [];
+    $answer = fn(int $status, array $body) => ['code' => $status >= 400 ? 1 : 0, 'out' => "HTTP/2.0 $status X\r\nX-Ratelimit-Remaining: 4000\r\n\r\n" . json_encode($body)];
+    $branches = [
+        ['name' => 'main', 'commit' => ['sha' => 'm1'], 'protected' => false],
+        ['name' => 'release', 'commit' => ['sha' => 'r1'], 'protected' => true],
+        ['name' => 'phpxe-update/v0.1.5', 'commit' => ['sha' => 'p5'], 'protected' => false],
+        ['name' => 'phpxe-update/v0.1.6', 'commit' => ['sha' => 'p6'], 'protected' => false],
+        ['name' => 'feature/x', 'commit' => ['sha' => 'f1'], 'protected' => false],
+        ['name' => 'old-fix', 'commit' => ['sha' => 'o1'], 'protected' => false],
+        ['name' => 'wip', 'commit' => ['sha' => 'w1'], 'protected' => false],
+        ['name' => 'bad name', 'commit' => ['sha' => 'b1'], 'protected' => false],
+    ];
+    $open = [['number' => 9, 'head' => ['ref' => 'phpxe-update/v0.1.6', 'sha' => 'p6'], 'base' => ['ref' => 'main'], 'title' => 'Update phpxe to v0.1.6', 'updated_at' => '2026-12-18T20:00:00Z', 'html_url' => 'https://github.com/acme/app/pull/9']];
+    $closed = [
+        ['number' => 3, 'head' => ['ref' => 'phpxe-update/v0.1.5'], 'title' => 'Update phpxe to v0.1.5', 'merged_at' => '2026-12-18T18:40:00Z', 'closed_at' => '2026-12-18T18:40:00Z', 'html_url' => 'https://github.com/acme/app/pull/3'],
+        ['number' => 5, 'head' => ['ref' => 'feature/x'], 'title' => 'Try x', 'merged_at' => null, 'closed_at' => '2026-12-17T10:00:00Z', 'html_url' => 'https://github.com/acme/app/pull/5'],
+        ['number' => 1, 'head' => ['ref' => 'phpxe-update/v0.1.5'], 'title' => 'older proposal', 'merged_at' => null, 'closed_at' => '2026-12-10T10:00:00Z', 'html_url' => 'https://github.com/acme/app/pull/1'],
+    ];
+    Activity::$gh = function (array $argv) use (&$calls, $answer, $branches, $open, $closed) {
+        $calls[] = $argv;
+        $path = end($argv);
+        return match (true) {
+            str_starts_with($path, 'repos/acme/gone') => ['code' => 1, 'out' => "HTTP/2.0 404 Not Found\r\n\r\n{\"message\":\"Not Found\"}gh: Not Found (HTTP 404)"],
+            $path === 'repos/acme/app' => $answer(200, ['default_branch' => 'main', 'delete_branch_on_merge' => false]),
+            str_contains($path, '/branches?') => $answer(200, $branches),
+            str_contains($path, '/pulls?state=open') => $answer(200, $open),
+            str_contains($path, '/pulls?state=closed') => $answer(200, $closed),
+            $path === 'repos/acme/app/compare/main...old-fix' => $answer(200, ['status' => 'behind', 'ahead_by' => 0, 'behind_by' => 4, 'merge_base_commit' => ['commit' => ['committer' => ['date' => '2026-12-01T09:00:00Z']]]]),
+            $path === 'repos/acme/app/compare/main...wip' => $answer(200, ['status' => 'ahead', 'ahead_by' => 2, 'behind_by' => 0]),
+            in_array('DELETE', $argv, true) => str_contains($path, 'old-fix') ? ['code' => 1, 'out' => "{\"message\":\"Reference does not exist\"}gh: Reference does not exist (HTTP 422)"] : ['code' => 0, 'out' => ''],
+            in_array('PATCH', $argv, true) => ['code' => 0, 'out' => "true\n"],
+            default => ['code' => 1, 'out' => "unexpected $path"],
+        };
+    };
+    try
+    {
+        $b = $act->Branches();
+        same(['acme/app', 'acme/gone'], array_column($b['repos'], 'repo'));
+        $app = $b['repos'][0];
+        same(['main', false, '', 1], [$app['default'], $app['autoDelete'], $app['error'], $app['other']], 'wip has work of its own');
+        same(['phpxe-update/v0.1.5', 'feature/x', 'old-fix'], array_column($app['branches'], 'name'));
+        same(['merged', 'closed', 'behind'], array_column($app['branches'], 'reason'));
+        same([3, 5, null], array_map(fn($x) => $x['pull']['number'] ?? null, $app['branches']));
+        same('2026-12-01T09:00:00Z', $app['branches'][2]['when']);
+        same(3, $b['total']);
+        same('Not Found', $b['repos'][1]['error']);
+        check(!array_filter($calls, fn($c) => str_contains(end($c), 'compare/main...feature/x')), 'a branch with a pull request isn\'t compared');
+        check(!array_filter($calls, fn($c) => str_contains(end($c), 'compare/main...release')), 'a protected branch isn\'t compared');
+
+        // Deleting: the default branch and one with an open pull request are refused before anything is sent; a failure is reported per branch.
+        $r = $act->DeleteBranches([['repo' => 'acme/app', 'name' => 'phpxe-update/v0.1.5'], ['repo' => 'acme/app', 'name' => 'main'], ['repo' => 'acme/app', 'name' => 'phpxe-update/v0.1.6'], ['repo' => 'acme/app', 'name' => 'old-fix'], ['repo' => 'acme/app', 'name' => 'old-fix']]);
+        same([['repo' => 'acme/app', 'name' => 'phpxe-update/v0.1.5']], $r['deleted']);
+        same(['main', 'phpxe-update/v0.1.6', 'old-fix'], array_column($r['failed'], 'name'));
+        check(str_contains($r['failed'][0]['error'], 'default branch') && str_contains($r['failed'][1]['error'], 'open pull request') && str_contains($r['failed'][2]['error'], 'Reference does not exist'));
+        $deletes = array_values(array_filter($calls, fn($c) => in_array('DELETE', $c, true)));
+        same([['gh', 'api', '-X', 'DELETE', 'repos/acme/app/git/refs/heads/phpxe-update/v0.1.5'], ['gh', 'api', '-X', 'DELETE', 'repos/acme/app/git/refs/heads/old-fix']], $deletes);
+        throws(fn() => $act->DeleteBranches([['repo' => 'acme/app', 'name' => '../main']]), 'Which branch');
+        throws(fn() => $act->DeleteBranches([['repo' => 'acme/app', 'name' => '-x']]), 'Which branch');
+        throws(fn() => $act->DeleteBranches([]), 'Tick');
+
+        // The auto-delete setting: one repository, or every one watched.
+        same([['repo' => 'acme/app', 'on' => true, 'error' => '']], $act->SetAutoDelete(['acme/app'], true));
+        $patch = array_values(array_filter($calls, fn($c) => in_array('PATCH', $c, true)));
+        same(['gh', 'api', '-X', 'PATCH', 'repos/acme/app', '-F', 'delete_branch_on_merge=true', '--jq', '.delete_branch_on_merge'], $patch[0]);
+        $all = $act->SetAutoDelete([], true);
+        same(['acme/app', 'acme/gone'], array_column($all, 'repo'));
+        throws(fn() => $act->SetAutoDelete(['nope'], true), 'owner/name');
+        check(Activity::ValidRef('phpxe-update/v0.1.5') && Activity::ValidRef('a.b-c_d') && !Activity::ValidRef('a..b') && !Activity::ValidRef('-x') && !Activity::ValidRef('a b') && !Activity::ValidRef('x/') && !Activity::ValidRef('x.lock'));
+    }
+    finally
+    {
+        Activity::$gh = null;
+    }
+});
+
 test('Activity::Dispatch reads workflow_dispatch and its inputs from a workflow file', function () {
     $yaml = "name: Notify\non:\n  push:\n    tags: ['v*']\n  workflow_dispatch:\n    inputs:\n      version:\n        description: 'Version to announce, like 0.1.3 (default: the latest tag)'\n        required: false\n        default: ''\n      kind:\n        type: choice\n        options:\n          - all\n          - some\n        default: all\n      dry:\n        type: boolean\n        required: true\n        description: \"Only say what would happen\"\n\npermissions: {}\njobs:\n  x:\n    runs-on: ubuntu-latest\n";
     $d = Activity::Dispatch($yaml);

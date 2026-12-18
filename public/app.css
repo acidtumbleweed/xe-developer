@@ -575,4 +575,14 @@ html.ai-open .app, html.ai-open .ide { margin-right: min(440px, 92vw); }
 .act-inputs .check { align-items: flex-start; }
 .act-add { margin-top: 12px; }
 .act-add input { max-width: 360px; }
+.act-branches-actions { margin-top: 12px; align-items: center; flex-wrap: wrap; }
+.act-branch-repo { border-top: 1px solid var(--line); padding: 8px 2px; }
+.act-branch-repo:first-child { border-top: 0; }
+.act-branch-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.act-branch-head .spacer { flex: 1; }
+.act-branch { display: flex; gap: 10px; align-items: baseline; padding: 4px 0 4px 24px; flex-wrap: wrap; }
+.act-branch code { font-size: 12px; }
+.act-branch.is-unsure { opacity: 0.85; }
+.act-branches .spacer { flex: 1; }
+.spacer { flex: 1; }
 /* endregion */

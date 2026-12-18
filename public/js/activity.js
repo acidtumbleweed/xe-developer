@@ -54,6 +54,8 @@ async function start() {
   qs('[data-act-add]').addEventListener('submit', addRepo);
   qs('[data-act-log-close]').addEventListener('click', () => { qs('[data-act-log]').hidden = true; });
   wireStart();
+  wireBranches();
+  loadBranches();
   schedule();
 }
 
@@ -383,6 +385,123 @@ function wireStart() {
       go.disabled = false;
     }
   });
+}
+
+// endregion
+
+// region branches to tidy
+
+let branches = null; // the last answer of /api/activity/branches
+
+function wireBranches() {
+  qs('[data-act-branches-refresh]').addEventListener('click', () => loadBranches(true));
+  qs('[data-act-branches-tick]').addEventListener('click', () => { qsa('[data-branch-tick]').forEach((c) => { c.checked = c.dataset.safe === '1'; }); countTicked(); });
+  qs('[data-act-branches-untick]').addEventListener('click', () => { qsa('[data-branch-tick]').forEach((c) => { c.checked = false; }); countTicked(); });
+  qs('[data-act-branches-delete]').addEventListener('click', deleteTicked);
+  qs('[data-act-autodelete-all]').addEventListener('click', async (e) => {
+    const n = (branches?.repos || []).length;
+    if (!n) return;
+    if (!confirm(`Switch on "Automatically delete head branches" in all ${n} repositories?\n\nGitHub then deletes a pull request's branch when you merge it, in every one of them.`)) return;
+    await setAutoDelete(null, true, e.target);
+  });
+}
+
+async function loadBranches(say = false) {
+  const box = qs('[data-act-branches]');
+  const btn = qs('[data-act-branches-refresh]');
+  btn.disabled = true;
+  try {
+    branches = await get('/api/activity/branches');
+    drawBranches();
+    if (say) toast('Looked at every repository\'s branches again.');
+  } catch (err) {
+    box.innerHTML = `<p class="bad small">${esc(err.message)}</p>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+const REASONS = {
+  merged: (b) => `merged in <a href="${esc(b.pull?.url)}" target="_blank" rel="noopener" data-external>#${b.pull?.number}</a>`,
+  closed: (b) => `<span class="tag warn">closed without merging</span> <a href="${esc(b.pull?.url)}" target="_blank" rel="noopener" data-external>#${b.pull?.number}</a>`,
+  behind: () => 'nothing the default branch hasn\'t got',
+};
+
+function drawBranches() {
+  const box = qs('[data-act-branches]');
+  const repos = branches?.repos || [];
+  const total = branches?.total || 0;
+  const other = repos.reduce((n, r) => n + (r.other || 0), 0);
+  qs('[data-act-branches-count]').textContent = total ? `${total} to tidy${other ? ` · ${other} with work of their own left alone` : ''}` : (repos.length ? `nothing to tidy${other ? ` · ${other} with work of their own left alone` : ''}` : '');
+  qs('[data-act-branches-actions]').hidden = !repos.length;
+  if (!repos.length) { box.innerHTML = '<p class="muted">No repositories watched yet.</p>'; return; }
+  box.innerHTML = repos.map((r) => `
+    <div class="act-branch-repo" data-branch-repo="${esc(r.repo)}">
+      <div class="act-branch-head">
+        ${repoLink(r.repo)}
+        <span class="muted small">${r.error ? `<span class="bad">${esc(r.error)}</span>` : `${r.branches.length ? `${r.branches.length} to tidy` : 'tidy'}${r.other ? ` · ${r.other} with work of their own` : ''} · default ${esc(r.default)}`}</span>
+        <span class="spacer"></span>
+        ${r.autoDelete === null ? '' : `<label class="check small" title="GitHub's own setting: the branch of a pull request you merge goes with it"><input type="checkbox" data-autodelete="${esc(r.repo)}" ${r.autoDelete ? 'checked' : ''}> Delete merged branches automatically</label>`}
+      </div>
+      ${r.branches.map((b) => {
+        const safe = b.reason !== 'closed' && !b.checkedOut;
+        return `
+        <label class="act-branch ${safe ? '' : 'is-unsure'}">
+          <input type="checkbox" data-branch-tick data-repo="${esc(b.repo)}" data-name="${esc(b.name)}" data-safe="${safe ? '1' : '0'}" ${safe ? 'checked' : ''}>
+          <code>${esc(b.name)}</code>
+          <span class="muted small">${REASONS[b.reason] ? REASONS[b.reason](b) : esc(b.reason)}${b.when ? ` · ${ago(b.when)}` : ''}${b.checkedOut ? ' · <span class="tag warn">checked out in your app</span>' : ''}</span>
+        </label>`;
+      }).join('')}
+    </div>`).join('');
+  qsa('[data-branch-tick]', box).forEach((c) => c.addEventListener('change', countTicked));
+  qsa('[data-autodelete]', box).forEach((c) => c.addEventListener('change', (e) => setAutoDelete(c.dataset.autodelete, c.checked, e.target)));
+  countTicked();
+}
+
+function ticked() {
+  return qsa('[data-branch-tick]').filter((c) => c.checked).map((c) => ({ repo: c.dataset.repo, name: c.dataset.name }));
+}
+
+function countTicked() {
+  const n = ticked().length;
+  const btn = qs('[data-act-branches-delete]');
+  btn.disabled = !n;
+  btn.textContent = n ? `Delete ${n} ticked branch${n === 1 ? '' : 'es'}` : 'Delete the ticked branches';
+}
+
+async function deleteTicked() {
+  const list = ticked();
+  if (!list.length) return;
+  const shown = list.slice(0, 12).map((b) => `${short(b.repo)}: ${b.name}`).join('\n');
+  if (!confirm(`Delete ${list.length} branch${list.length === 1 ? '' : 'es'} on GitHub?\n\n${shown}${list.length > 12 ? `\n… and ${list.length - 12} more` : ''}\n\nA deleted branch can be restored from its pull request page for a while; one without a pull request is gone.`)) return;
+  const btn = qs('[data-act-branches-delete]');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/activity/branches/delete', { branches: list });
+    toast(r.message || 'Done.', r.failed?.length ? 'error' : '');
+    await loadBranches();
+  } catch (err) {
+    toast(err.message, 'error');
+    btn.disabled = false;
+  }
+}
+
+async function setAutoDelete(repo, on, control) {
+  control.disabled = true;
+  try {
+    const r = await api('/api/activity/autodelete', repo ? { repo, on } : { on });
+    toast(r.message || 'Done.', r.repos?.some((x) => x.error) ? 'error' : '');
+    // The answers come back as they are now, so the switches show them without another look.
+    for (const x of r.repos || []) {
+      const row = (branches?.repos || []).find((y) => y.repo === x.repo);
+      if (row && x.on !== null) row.autoDelete = x.on;
+    }
+    drawBranches();
+  } catch (err) {
+    toast(err.message, 'error');
+    control.disabled = false;
+    if (control.type === 'checkbox') control.checked = !on;
+  }
 }
 
 // endregion

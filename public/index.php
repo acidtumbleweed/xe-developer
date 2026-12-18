@@ -896,6 +896,32 @@ try
         json_out(['ok' => true, 'message' => $activity->Close((string)($b['repo'] ?? ''), (int)($b['number'] ?? 0))]);
     }
 
+    if ($method === 'GET' && $path === '/api/activity/branches')
+        json_out($activity->Branches());
+
+    if ($method === 'POST' && $path === '/api/activity/branches/delete')
+    {
+        $b = body();
+        $r = $activity->DeleteBranches(is_array($b['branches'] ?? null) ? $b['branches'] : []);
+        $n = count($r['deleted']);
+        $message = $n === 0 ? 'Nothing was deleted.' : ($n === 1 ? "Deleted {$r['deleted'][0]['name']}." : "Deleted $n branches.");
+        if ($r['failed'])
+            $message .= ' ' . count($r['failed']) . ' couldn\'t be: ' . implode('; ', array_map(fn($f) => "{$f['repo']} {$f['name']} ({$f['error']})", array_slice($r['failed'], 0, 3))) . (count($r['failed']) > 3 ? '; …' : '');
+        json_out(['ok' => true, 'message' => $message] + $r);
+    }
+
+    if ($method === 'POST' && $path === '/api/activity/autodelete')
+    {
+        $b = body();
+        $repos = isset($b['repo']) ? [(string)$b['repo']] : [];
+        $r = $activity->SetAutoDelete($repos, !empty($b['on']));
+        $bad = array_values(array_filter($r, fn($x) => $x['error'] !== ''));
+        $message = count($r) === 1
+            ? ($bad ? $bad[0]['error'] : ($r[0]['on'] ? 'GitHub now deletes a merged pull request\'s branch in ' . $r[0]['repo'] . '.' : 'Switched off for ' . $r[0]['repo'] . '.'))
+            : (count($r) - count($bad)) . ' of ' . count($r) . ' repositories ' . (!empty($b['on']) ? 'now delete merged branches by themselves.' : 'switched off.') . ($bad ? ' Not ' . implode(', ', array_map(fn($x) => "{$x['repo']} ({$x['error']})", array_slice($bad, 0, 3))) . '.' : '');
+        json_out(['ok' => true, 'message' => $message, 'repos' => $r]);
+    }
+
     if ($method === 'POST' && $path === '/api/activity/repos')
     {
         $b = body();

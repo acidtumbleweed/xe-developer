@@ -54,6 +54,24 @@
                     </form>
                 </section>
 
+                <section class="card wide" data-act-section="branches">
+                    <div class="card-head">
+                        <h2>Branches to tidy</h2>
+                        <span class="muted small" data-act-branches-count></span>
+                        <span class="spacer"></span>
+                        <button type="button" class="small" data-act-branches-refresh title="Ask GitHub again about every repository's branches">↻ Look again</button>
+                    </div>
+                    <p class="muted small">Branches left behind: a merged pull request's, a closed one's, or one with nothing the default branch hasn't got. Branches with work of their own, the default branch, protected ones and those with an open pull request are never offered.</p>
+                    <div data-act-branches><p class="muted">Loading…</p></div>
+                    <div class="buttons act-branches-actions" data-act-branches-actions hidden>
+                        <button type="button" class="small danger" data-act-branches-delete disabled>Delete the ticked branches</button>
+                        <button type="button" class="small" data-act-branches-tick title="Tick every branch that was merged or that the default branch already contains">Tick the safe ones</button>
+                        <button type="button" class="small" data-act-branches-untick>Untick all</button>
+                        <span class="spacer"></span>
+                        <button type="button" class="small" data-act-autodelete-all title="GitHub's own setting: the branch of a pull request you merge goes with it">Delete merged branches automatically, everywhere</button>
+                    </div>
+                </section>
+
                 <section class="card wide" data-act-section="repos">
                     <div class="card-head"><h2>Repositories watched</h2><span class="muted small">Every app on your list with a GitHub remote, and the ones you add here</span></div>
                     <ul class="repo-list" data-act-repos></ul>

@@ -35,7 +35,13 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   `workflow_dispatch` inputs from the local checkout's file, else GitHub's copy). Actions = gh argument lists after
   `Need()` (owner/name + a positive id): `Rerun/Cancel/Merge(MERGE)/Close/Start` (inputs the file declares only, `-f`).
   GET/POST /api/activity[/jobs|log|workflows|rerun|cancel|start|merge|close|repos]. The page polls `EVERY` s while
-  visible (15 s with something running). Assistant read `github_activity`.
+  visible (15 s with something running). Assistant read `github_activity`. **Branches to tidy** = `Branches()` (per
+  repository: `repos/<r>`, its branches, open + closed pulls, then one `compare` per branch without a pull request, at
+  most `COMPARES_PER_REPO`): offered = `merged` (its PR merged), `closed` (PR closed unmerged: not ticked by default),
+  `behind` (nothing the default lacks); never the default, protected, open-PR or ahead branches (`other` = counted).
+  `DeleteBranches()` re-checks default/open PR and runs `gh api -X DELETE …/git/refs/heads/<name>` (`ValidRef`);
+  `SetAutoDelete()` = `delete_branch_on_merge` via PATCH (one repo or all). GET /api/activity/branches, POST
+  /api/activity/branches/delete, /api/activity/autodelete. Loaded once per page open + ↻, not polled.
 - **Marketplace** = `Marketplace` (sources = setting `plugin_sources`, `DEFAULT_SOURCES` while unset = this repo's
   marketplace/plugins.json (falling back to the bundled copy, only for that first one) + xepress's list; Packagist toggle
   `packagist_source`; cache in data/cache `market2-*` `FRESH`). Every entry goes through `Clean()` (names, https
