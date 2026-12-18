@@ -1,5 +1,5 @@
 // One app: run (and stop), build, doctor, Composer, plugins.
-import { api, get, toast, watchJob, qs, qsa, load, save } from './ui.js';
+import { api, get, toast, watchJob, qs, qsa, load, save, truthy } from './ui.js';
 import { loadGit } from './git.js';
 import { wireRun } from './run.js';
 import { esc, KIND_ICON, card, detailHead, removeQuestion, searchText, xepressHow } from './listing.js';
@@ -7,7 +7,7 @@ import { esc, KIND_ICON, card, detailHead, removeQuestion, searchText, xepressHo
 const root = qs('[data-project]');
 const p = root.dataset.project;
 const isConsole = !!root.dataset.console && root.dataset.console !== 'false';
-const isSite = root.dataset.site === '1';
+const isSite = truthy(root.dataset.site);
 
 // region tabs
 

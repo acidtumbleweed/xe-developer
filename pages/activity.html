@@ -1,0 +1,80 @@
+<layout title="Activity · xe-developer" script="activity" page="activity-page">
+<div class="app" data-activity data-every="{every}" data-signed-in="{signedIn}" data-gh="{gh}">
+    <sidebar sidebar="{sidebar}" />
+    <main class="main">
+        <header class="page-head act-head">
+            <div>
+                <h1>Activity</h1>
+                <p class="muted">What's happening on GitHub across every repository: workflows running, pull requests waiting, and the runs that finished.</p>
+            </div>
+            <div class="act-status">
+                <span class="muted small" data-act-checked></span>
+                <label class="check small" title="Ask GitHub again every {every} seconds while this page is open"><input type="checkbox" data-act-auto checked> Keep watching</label>
+                <button type="button" class="small" data-act-refresh>↻ Refresh</button>
+            </div>
+        </header>
+        <div class="content">
+            <if not cond="{gh}">
+                <section class="card wide">
+                    <h2>The GitHub CLI isn't installed</h2>
+                    <p class="muted">This page asks GitHub through <code>gh</code>. Install it and sign in on the <a href="/github">GitHub page</a>, then come back.</p>
+                </section>
+            <else />
+                <p class="note warn wide" data-act-problem><if cond="{signedIn}">Asking GitHub…<else />You don't seem to be signed in to GitHub: sign in on the <a href="/github">GitHub page</a>. (Checking anyway…)</if></p>
+
+                <section class="card wide" data-act-section="running">
+                    <div class="card-head"><h2>Running now</h2><span class="muted small" data-act-running-count></span></div>
+                    <div data-act-running><p class="muted">Loading…</p></div>
+                </section>
+
+                <section class="card wide" data-act-section="pulls">
+                    <div class="card-head"><h2>Pull requests</h2><span class="muted small" data-act-pulls-count></span></div>
+                    <div data-act-pulls><p class="muted">Loading…</p></div>
+                </section>
+
+                <section class="card wide" data-act-section="runs">
+                    <div class="card-head">
+                        <h2>Recent runs</h2>
+                        <input type="search" class="filter" placeholder="Filter by repository, workflow or branch" data-act-filter aria-label="Filter runs">
+                        <label class="check small"><input type="checkbox" data-act-failed-only> Only failed</label>
+                    </div>
+                    <div data-act-runs><p class="muted">Loading…</p></div>
+                </section>
+
+                <section class="card wide" data-act-section="start">
+                    <div class="card-head"><h2>Start a workflow</h2><span class="muted small">Workflows with <code>workflow_dispatch</code>, with the inputs they ask for</span></div>
+                    <form class="act-start" data-act-start>
+                        <div class="act-start-row">
+                            <label class="field"><span>Repository</span><select name="repo" data-act-start-repo></select></label>
+                            <label class="field"><span>Workflow</span><select name="workflow" data-act-start-workflow disabled><option value="">Pick a repository first</option></select></label>
+                            <label class="field act-ref"><span>Branch or tag</span><input type="text" name="ref" spellcheck="false" data-act-start-ref></label>
+                        </div>
+                        <div class="act-inputs" data-act-start-inputs></div>
+                        <div class="buttons"><button type="submit" class="primary" data-act-start-go disabled>▶ Start</button><span class="muted small" data-act-start-note></span></div>
+                    </form>
+                </section>
+
+                <section class="card wide" data-act-section="repos">
+                    <div class="card-head"><h2>Repositories watched</h2><span class="muted small">Every app on your list with a GitHub remote, and the ones you add here</span></div>
+                    <ul class="repo-list" data-act-repos></ul>
+                    <form class="row act-add" data-act-add>
+                        <input type="text" name="repo" placeholder="owner/name to watch as well" spellcheck="false" aria-label="Repository to watch">
+                        <button type="submit" class="small">Watch</button>
+                    </form>
+                </section>
+
+                <div class="act-log" data-act-log hidden>
+                    <header class="console-bar">
+                        <strong data-act-log-title></strong>
+                        <span class="console-actions">
+                            <a class="button small" data-act-log-open target="_blank" rel="noopener" data-external>On GitHub ↗</a>
+                            <button type="button" class="icon-button" data-act-log-close title="Close">✕</button>
+                        </span>
+                    </header>
+                    <pre class="console-log" data-act-log-text></pre>
+                </div>
+            </if>
+        </div>
+    </main>
+</div>
+</layout>

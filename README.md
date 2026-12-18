@@ -75,6 +75,7 @@ xe-market checks against the public key in its listing.
 | **Plugins** | The marketplace: components, libraries, desktop services and xepress plugins from every source; kinds, search, tags, which apps have each, Add / Remove per app; **Sources** tab |
 | **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
 | **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app or phpxe site is added to your list); one-click clones of phpxe and phpxe-desktop |
+| **Activity** | GitHub across every repository at once (your apps with a GitHub remote, plus any you add by name): workflows **running now**, open **pull requests** with their checks (Merge (squash / merge / rebase, branch deleted) or Close), **recent runs** per repository (Steps = its jobs and steps, Re-run, Re-run failed, Cancel, Log = the failed steps' or the whole log), and **Start a workflow** (any with `workflow_dispatch`, with the inputs it declares, on a branch or tag). Asks GitHub every 30 s while the page is open (15 s with something running), with ETags so unchanged answers don't count against the rate limit; the header says how many requests GitHub still allows |
 | **An app** | Run ⚙ and Build ⚙ (with saved options), 🚀 Release (opens it in xe-deploy), Edit files, Doctor; tabs Overview, Git, Plugins (the marketplace as this app sees it: only the kinds it can take, **In this app** / **Available**, Add / Remove), Manifest |
 | **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines; ▶ Run / Serve and ■ Stop (and a site's Preview / Browser) in its bar |
 | **Your apps** (sidebar) | Grouped (Apps, Sites, phpxe sources), A–Z, one line each (hover for the folder); groups fold and stay folded; **Find an app…** with more than 8 (Enter opens the first). A bar on the left = Git: green nothing to do, blue only a release, yellow the rest. Each app's Git state as of its last fetch: ✓ up to date, ↓n out of date (to pull), ↑n not pushed, both = diverged, `local` = no remote branch, • = changes not committed (hover for details). ⟳ **Fetch all** asks every remote; ⇣ **Pull all** brings every app up to date, fast-forward only (one with commits of its own is left for its Git tab). One that fails doesn't stop the rest |
@@ -92,7 +93,8 @@ xe-market checks against the public key in its listing.
 - **Anything else goes to the AI** through [xe-agent](https://github.com/acidtumbleweed/xe-agent), your own local AI
   gateway: your agents, budgets and approvals (the task is "Help build apps"). It sees your apps, the one you're in
   (files, components, Git changes) and the file open in the editor, and looks up what it needs by itself (reads and
-  searches files, Git status/diffs/log, compiles the app to see errors, the phpxe and phpxe-desktop guides). It can
+  searches files, Git status/diffs/log, compiles the app to see errors, the phpxe and phpxe-desktop guides, what's
+  happening on GitHub: runs and pull requests). It can
   run, build, stop, check and open things at once. **Changes wait for you**: writing or deleting files (with the diff),
   a new app from a template, commits, pull, push, a new branch, composer install, **adding a Composer package**
   (`composer require`, `vendor/package[:constraint]`, optionally for development only) and **cloning a repository into
@@ -251,6 +253,7 @@ To list a new plugin of ours: add it to `marketplace/plugins.json` and push.
 | `src/Runtimes.php`, `bin/fetch-php.php` | PHP runtimes |
 | `src/Deploy.php` | xe-deploy: found where phpxe-desktop installs apps, started with an app's folder (🚀 Release) |
 | `src/Git.php`, `src/GitHub.php` | Git (status, commits, branches, pull/push as jobs) and GitHub (through `gh`) |
+| `src/Activity.php`, `public/js/activity.js` | The Activity page: runs, pull requests and workflows across every repository, through `gh api` with conditional requests (`Proc::RunMany` asks every repository at once) |
 | `src/Assistant.php`, `public/js/assistant.js` | The assistant: typed commands, the AI through xe-agent (`lib/XeAgent.php`, its client), the drawer |
 | `knowledge/`, `bin/knowledge.php` | What the assistant knows: the foundation (by hand), phpxe's and phpxe-desktop's READMEs and guides (copied) |
 

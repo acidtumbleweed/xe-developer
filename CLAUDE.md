@@ -26,6 +26,16 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   commit, push or release (✎ changed, ↑ unpushed, ◆n unreleased, ↓ behind); Fetch all / Pull all = one job (kind `git-all`, `FetchAllSteps`/`PullAllSteps`, pull `--ff-only`) of
   `keep_going` steps (bin/job.php counts a failure and goes on). Tests point HOME at a temp folder: `SetIdentity` writes the GLOBAL
   git config.
+- **Activity** = `Activity` (src/Activity.php, pages/activity.html, public/js/activity.js): GitHub across every repository
+  = `Repos()` (apps with a GitHub remote, `RepoOf`, + setting `activity_repos`) asked at once through `gh api -i` with
+  `If-None-Match` (`Proc::RunMany`; answers cached per path in data/cache `activity-*.json`, a 304 reuses the last body
+  and costs no rate limit; `Parse()` reads status/ETag/rate limit; tests set `Activity::$gh`). `Snapshot()` = running,
+  runs (`RUNS_PER_REPO`), pulls + `Checks()` per head sha, problems per repository, rate. On demand: `Jobs()`, `Log()`
+  (`gh run view --log[-failed]`, finished runs only), `Workflows()` (+ default branch; `Dispatch()` reads
+  `workflow_dispatch` inputs from the local checkout's file, else GitHub's copy). Actions = gh argument lists after
+  `Need()` (owner/name + a positive id): `Rerun/Cancel/Merge(MERGE)/Close/Start` (inputs the file declares only, `-f`).
+  GET/POST /api/activity[/jobs|log|workflows|rerun|cancel|start|merge|close|repos]. The page polls `EVERY` s while
+  visible (15 s with something running). Assistant read `github_activity`.
 - **Marketplace** = `Marketplace` (sources = setting `plugin_sources`, `DEFAULT_SOURCES` while unset = this repo's
   marketplace/plugins.json (falling back to the bundled copy, only for that first one) + xepress's list; Packagist toggle
   `packagist_source`; cache in data/cache `market2-*` `FRESH`). Every entry goes through `Clean()` (names, https
@@ -92,7 +102,7 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   `cache` so xe-agent caches it. Guides' chapters = knowledge/<lib>/<slug>.txt + index.json, made by `bin/knowledge.php`
   (rerun when phpxe/phpxe-desktop docs change; read through index.json, never glob: the built app is a phar). The
   page tells editor.js (`xe:files-changed`, `xe:open-file`) and project.js (`xe:run`) what it did.
-- phpxe templates: a boolean attribute prints "1"/"" (never `checked="{b}"`); a literal `{` is `&#123;`; regexes that
+- phpxe templates: a boolean prints `true`/`false` (read a data- attribute back with ui.js `truthy()`; never `checked="{b}"`); a literal `{` is `&#123;`; regexes that
   contain `~` use `#` as the delimiter.
 - Tests: `composer test` (tests/run.php, must stay green). Browser checks: `PHP_CLI_SERVER_WORKERS=4 php -S
   127.0.0.1:8160 -t public` (no router script) + Playwright; a real window: `phpxe-desktop build . -o /tmp/x` then

@@ -16,6 +16,7 @@
 use Acidtumbleweed\Phpxe\Assembly\AssemblyLoader;
 use Acidtumbleweed\Phpxe\Assembly\Pipeline\Import\PhpImporter;
 use Phpxe\Desktop\Desktop;
+use XeDeveloper\Activity;
 use XeDeveloper\AiError;
 use XeDeveloper\Assistant;
 use XeDeveloper\ConflictException;
@@ -44,6 +45,7 @@ $jobs = new Jobs("$dataDir/jobs");
 $tool = new Tool($store);
 $terms = new Terminals("$dataDir/terms");
 $market = new Marketplace($store, "$dataDir/cache");
+$activity = new Activity($store, "$dataDir/cache");
 // Long waits for terminal output need a server answering several requests at once (phpxe-desktop's workers, or
 // PHP_CLI_SERVER_WORKERS with php -S); one that answers one at a time gets quick answers instead.
 $longPoll = $desktop || (int)getenv('PHP_CLI_SERVER_WORKERS') > 1 || getenv('XEDEV_LONG_POLL') === '1';
@@ -157,7 +159,7 @@ function sidebar(Store $store, ?string $active, string $page): array
         $out[] = ['key' => $key, 'title' => $titles[$key], 'count' => count($apps), 'apps' => $apps, 'open' => true];
         array_push($all, ...$apps);
     }
-    return ['apps' => $all, 'groups' => $out, 'many' => count($all) > 8, 'home' => $page === 'home', 'new' => $page === 'new', 'github' => $page === 'github', 'plugins' => $page === 'plugins', 'runtimes' => $page === 'runtimes'];
+    return ['apps' => $all, 'groups' => $out, 'many' => count($all) > 8, 'home' => $page === 'home', 'new' => $page === 'new', 'github' => $page === 'github', 'activity' => $page === 'activity', 'plugins' => $page === 'plugins', 'runtimes' => $page === 'runtimes'];
 }
 
 function project_view(array $project): array
@@ -234,6 +236,17 @@ try
             'parent' => $base,
             'toolInstalled' => $tool->Path() !== null,
             'desktop' => $desktop,
+        ]);
+    }
+
+    if ($method === 'GET' && $path === '/activity')
+    {
+        $account = GitHub::Account($store);
+        page('activity', [
+            'sidebar' => sidebar($store, null, 'activity'),
+            'gh' => !empty($account['installed']),
+            'signedIn' => !empty($account['signedIn']),
+            'every' => Activity::EVERY,
         ]);
     }
 
@@ -835,6 +848,62 @@ try
         $steps = GitHub::CloneSteps((string)($b['repo'] ?? ''), $dest);
         $store->Set('new_parent', dirname($dest));
         json_out(['job' => $jobs->Start('Clone ' . trim((string)$b['repo']), $steps, ['kind' => 'clone', 'then' => ['add_project' => $dest]], Git::ENV + ['GH_PROMPT_DISABLED' => '1'])]);
+    }
+
+    // endregion
+
+    // region activity (GitHub across every repository)
+
+    if ($method === 'GET' && $path === '/api/activity')
+        json_out($activity->Snapshot());
+
+    if ($method === 'GET' && $path === '/api/activity/jobs')
+        json_out(['jobs' => $activity->Jobs((string)($_GET['repo'] ?? ''), (int)($_GET['run'] ?? 0))]);
+
+    if ($method === 'GET' && $path === '/api/activity/log')
+        json_out(['log' => $activity->Log((string)($_GET['repo'] ?? ''), (int)($_GET['run'] ?? 0), !empty($_GET['failed']))]);
+
+    if ($method === 'GET' && $path === '/api/activity/workflows')
+        json_out($activity->Workflows((string)($_GET['repo'] ?? '')));
+
+    if ($method === 'POST' && $path === '/api/activity/rerun')
+    {
+        $b = body();
+        json_out(['ok' => true, 'message' => $activity->Rerun((string)($b['repo'] ?? ''), (int)($b['run'] ?? 0), !empty($b['failed']))]);
+    }
+
+    if ($method === 'POST' && $path === '/api/activity/cancel')
+    {
+        $b = body();
+        json_out(['ok' => true, 'message' => $activity->Cancel((string)($b['repo'] ?? ''), (int)($b['run'] ?? 0))]);
+    }
+
+    if ($method === 'POST' && $path === '/api/activity/start')
+    {
+        $b = body();
+        json_out(['ok' => true, 'message' => $activity->Start((string)($b['repo'] ?? ''), (string)($b['workflow'] ?? ''), (string)($b['ref'] ?? ''), is_array($b['inputs'] ?? null) ? $b['inputs'] : [])]);
+    }
+
+    if ($method === 'POST' && $path === '/api/activity/merge')
+    {
+        $b = body();
+        json_out(['ok' => true, 'message' => $activity->Merge((string)($b['repo'] ?? ''), (int)($b['number'] ?? 0), (string)($b['method'] ?? 'squash'), !empty($b['delete']))]);
+    }
+
+    if ($method === 'POST' && $path === '/api/activity/close')
+    {
+        $b = body();
+        json_out(['ok' => true, 'message' => $activity->Close((string)($b['repo'] ?? ''), (int)($b['number'] ?? 0))]);
+    }
+
+    if ($method === 'POST' && $path === '/api/activity/repos')
+    {
+        $b = body();
+        if (!empty($b['remove']))
+            $activity->Remove((string)$b['remove']);
+        else
+            $activity->Add((string)($b['add'] ?? ''));
+        json_out(['ok' => true, 'repos' => $activity->Repos()]);
     }
 
     // endregion

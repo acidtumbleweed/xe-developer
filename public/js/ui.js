@@ -39,6 +39,9 @@ export function toast(text, kind = '') {
 
 export const desktop = () => !!window.phpxe;
 
+/** A boolean printed by a template into a data- attribute (true/false, or 1/empty) read back. */
+export const truthy = (v) => v !== undefined && v !== '' && v !== '0' && v !== 'false';
+
 /** A folder from the desktop's picker (typed, in a browser). Null when cancelled. */
 export async function pickFolder(title, path) {
   if (desktop()) {

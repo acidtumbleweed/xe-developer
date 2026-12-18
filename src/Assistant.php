@@ -24,7 +24,7 @@ final class Assistant
         ['name' => self::TASK, 'label' => 'Help build apps', 'effort' => 'high', 'needs' => ['schema'],
          'description' => 'Reads your apps\' files, writes components and code you apply, starts new apps, runs and builds them, and does Git for you.'],
     ];
-    public const READS = ['list_files', 'read_file', 'search_code', 'git_status', 'git_diff', 'git_log', 'list_components', 'check', 'docs'];
+    public const READS = ['list_files', 'read_file', 'search_code', 'git_status', 'git_diff', 'git_log', 'list_components', 'check', 'docs', 'github_activity'];
     public const COMMANDS = ['run_app', 'build_app', 'stop_app', 'check_app', 'open', 'fetch'];
     public const CHANGES = ['write_file', 'delete_file', 'new_project', 'git_commit', 'git_pull', 'git_push', 'git_branch', 'install_packages', 'add_package', 'clone_repo'];
     /** The libraries in knowledge/ (bin/knowledge.php), and `app` = the app's own README.md / CLAUDE.md. */
@@ -41,14 +41,14 @@ final class Assistant
     private bool $tried = false;
 
     /** $connect() returns the connection (an XeAgent, or anything with Ask/Status/Check) or null when xe-agent isn't running. */
-    public function __construct(private \Closure $connect, private Store $store, private ?Jobs $jobs = null)
+    public function __construct(private \Closure $connect, private Store $store, private ?Jobs $jobs = null, private ?Activity $activity = null)
     {
     }
 
     public static function ForApp(string $dataDir, Store $store, Jobs $jobs): self
     {
         return new self(fn() => XeAgent::Connect(self::APP, 'xe-developer', self::TASKS, $dataDir . '/xe-agent.key',
-            'Helps you build phpxe-desktop apps: components, code, new apps, running, building and Git.'), $store, $jobs);
+            'Helps you build phpxe-desktop apps: components, code, new apps, running, building and Git.'), $store, $jobs, new Activity($store, "$dataDir/cache"));
     }
 
     private function Agent(): ?object
@@ -382,6 +382,8 @@ final class Assistant
         $out = ['type' => $type, 'reason' => $str('reason', 400)];
         if ($type === 'new_project')
             return $this->CleanNew($a, $out);
+        if ($type === 'github_activity')
+            return $out + ['summary' => 'What\'s happening on GitHub (runs and pull requests)'];
         if ($type === 'docs')
         {
             $name = in_array($str('name', 40), self::DOCS, true) ? $str('name', 40) : 'phpxe';
@@ -580,6 +582,8 @@ final class Assistant
                     return ['ok' => $c['ok'], 'out' => self::Cut($c['out'], 8000), 'errors' => $c['errors']];
                 case 'docs':
                     return $this->Docs($a['name'], $a['query'], $a['chapter'], $root);
+                case 'github_activity':
+                    return $this->GitHubActivity();
             }
         }
         catch (\InvalidArgumentException | \RuntimeException $e)
@@ -741,6 +745,27 @@ final class Assistant
             . "\n\n" . str_repeat('=', 60) . "\nTHE phpxe-desktop README" . (($k['phpxe-desktop']['commit'] ?? '') !== '' ? " (phpxe-desktop {$k['phpxe-desktop']['commit']})" : '') . "\n" . str_repeat('=', 60) . "\n\n" . $read('phpxe-desktop/README.txt');
     }
 
+    /** The Activity page's snapshot, cut to what helps an answer: what runs, what waits, how the last runs went. */
+    private function GitHubActivity(): array
+    {
+        if ($this->activity === null)
+            return ['error' => 'Not available here.'];
+        $s = $this->activity->Snapshot();
+        if (!empty($s['error']))
+            return ['error' => $s['error']];
+        $latest = [];
+        foreach ($s['runs'] as $r)
+            if (!$r['active'] && !isset($latest[$r['repo'] . '/' . $r['name']]))
+                $latest[$r['repo'] . '/' . $r['name']] = "{$r['repo']}: {$r['name']} on {$r['branch']} {$r['state']} ({$r['updated']})";
+        return [
+            'repositories' => array_map(fn($r) => $r['repo'], $s['repos']),
+            'running' => array_map(fn($r) => "{$r['repo']}: {$r['name']} ({$r['title']}) on {$r['branch']}, {$r['state']} since {$r['started']}", $s['running']),
+            'pull_requests' => array_map(fn($p) => "{$p['repo']} #{$p['number']} {$p['title']} ({$p['head']} → {$p['base']}, by {$p['author']}, checks: {$p['checks']['state']})", $s['pulls']),
+            'latest_runs' => array_values($latest),
+            'problems' => array_map(fn($p) => "{$p['repo']}: {$p['error']}", $s['problems']),
+        ];
+    }
+
     private static function Rules(): string
     {
         return "You are the assistant in xe-developer, a desktop app for making phpxe-desktop apps. A phpxe-desktop app is a folder "
@@ -768,6 +793,9 @@ final class Assistant
             . "READMEs: path = a chapter's slug reads it whole, else query = the sections with every word, else (both \"\") the "
             . "list of chapters. name app = the app's own README.md and CLAUDE.md (its conventions: read them before changing an "
             . "app that has them).\n"
+            . "- github_activity {}: GitHub across every repository of theirs: workflow runs going now, open pull requests with "
+            . "their checks, how each workflow's last run went (the Activity page). Use it for questions about CI, builds on "
+            . "GitHub, releases in progress or pull requests waiting.\n"
             . "Commands happen as soon as you answer (use them when the person asks for them):\n"
             . "- run_app, build_app, stop_app, check_app {project}; fetch {project}; open {project, path}: shows the app's page, or "
             . "the file in the editor.\n"

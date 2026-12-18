@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../vendor/autoload.php';
 
-use XeDeveloper\{AiError, Assistant, Git, GitHub, Jobs, Marketplace, Plugins, Proc, Projects, Runtimes, Signing, Store, Terminals, Tool};
+use XeDeveloper\{Activity, AiError, Assistant, Git, GitHub, Jobs, Marketplace, Plugins, Proc, Projects, Runtimes, Signing, Store, Terminals, Tool};
 
 $tmp = sys_get_temp_dir() . '/xd-tests-' . bin2hex(random_bytes(4));
 mkdir("$tmp/home", 0777, true);
@@ -522,6 +522,173 @@ test('Git: every app\'s state against its remote; Fetch all and Pull all go on p
     same('failed', $job['state']);
     same('diverged', Git::Sync($root)['state'], 'no merge made');
     Git::Run($root, ['reset', '-q', '--hard', 'origin/main']);
+});
+
+test('Proc::RunMany runs programs together and keeps their order', function () {
+    $r = Proc::RunMany([[PHP_BINARY, '-r', 'usleep(200000); echo "slow";'], [PHP_BINARY, '-r', 'echo "quick"; exit(3);'], ['/no/such/program']], 10);
+    same([[0, 'slow'], [3, 'quick'], [127, "Couldn't start /no/such/program."]], array_map(fn($x) => [$x['code'], $x['out']], $r));
+});
+
+test('Activity: repositories from remotes and by name', function () use ($tmp) {
+    same('acidtumbleweed/xe-tube', Activity::RepoOf('https://github.com/acidtumbleweed/xe-tube.git'));
+    same('Owner/Name', Activity::RepoOf('https://github.com/Owner/Name/'));
+    same(null, Activity::RepoOf('https://gitlab.com/a/b'));
+    same(null, Activity::RepoOf(null));
+    check(Activity::ValidRepo('a/b') && !Activity::ValidRepo('a/b/c') && !Activity::ValidRepo('../x') && !Activity::ValidRepo('a b/c'));
+    $store = new Store("$tmp/activity.sqlite");
+    $act = new Activity($store, "$tmp/activity-cache");
+    $act->Add('https://github.com/acme/widgets');
+    $act->Add('acme/widgets');   // the same one twice
+    $act->Add('Acme/Tools');
+    throws(fn() => $act->Add('nope'), 'owner/name');
+    same(['acme/widgets', 'Acme/Tools'], $act->Added());
+    same(['Acme/Tools', 'acme/widgets'], array_map(fn($r) => $r['repo'], $act->Repos()));
+    $act->Remove('ACME/widgets');
+    same(['Acme/Tools'], $act->Added());
+    // An app with a GitHub remote joins by itself (and isn't listed twice when also added by name)
+    mkdir("$tmp/act-app");
+    Git::Init("$tmp/act-app");
+    Git::Run("$tmp/act-app", ['remote', 'add', 'origin', 'https://github.com/acme/tools.git']);
+    $store->AddProject("$tmp/act-app");
+    $repos = $act->Repos();
+    same(1, count($repos));
+    same(["$tmp/act-app", false], [$repos[0]['project'], $repos[0]['added']]);
+});
+
+test('Activity::Parse reads gh api -i answers: 200 with ETag and rate limit, 304, errors, not signed in', function () {
+    $r = Activity::Parse("HTTP/2.0 200 OK\r\nEtag: W/\"abc\"\r\nX-Ratelimit-Remaining: 4990\r\nX-Ratelimit-Reset: 1700000000\r\n\r\n{\"total_count\": 1, \"workflow_runs\": []}\n");
+    same([200, 'W/"abc"', 4990, 1700000000, 1], [$r['status'], $r['etag'], $r['remaining'], $r['reset'], $r['body']['total_count']]);
+    same(304, Activity::Parse("HTTP/1.1 304 Not Modified\r\nEtag: W/\"abc\"\r\n\r\n")['status']);
+    $r = Activity::Parse("HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n\r\n{\"message\":\"Not Found\",\"status\":\"404\"}gh: Not Found (HTTP 404)\n");
+    same([404, 'Not Found'], [$r['status'], $r['message']]);
+    $r = Activity::Parse("To get started with GitHub CLI, please run:  gh auth login\n");
+    same(0, $r['status']);
+    check(str_contains($r['message'], 'gh auth login'));
+});
+
+test('Activity::Snapshot: runs, running, pull requests with checks, 304s kept, a repository that fails', function () use ($tmp) {
+    $store = new Store("$tmp/activity2.sqlite");
+    $act = new Activity($store, "$tmp/activity-cache2");
+    $act->Add('acme/app');
+    $act->Add('acme/gone');
+    $calls = [];
+    $runs = ['workflow_runs' => [
+        ['id' => 11, 'name' => 'tests', 'display_title' => 'Fix it', 'status' => 'in_progress', 'conclusion' => null, 'event' => 'push', 'head_branch' => 'main', 'run_number' => 7, 'run_attempt' => 1,
+            'run_started_at' => gmdate('Y-m-d\TH:i:s\Z', time() - 90), 'created_at' => gmdate('Y-m-d\TH:i:s\Z', time() - 100), 'updated_at' => gmdate('Y-m-d\TH:i:s\Z'), 'html_url' => 'https://github.com/acme/app/actions/runs/11', 'actor' => ['login' => 'ada'], 'path' => '.github/workflows/tests.yml'],
+        ['id' => 10, 'name' => 'tests', 'display_title' => 'Older', 'status' => 'completed', 'conclusion' => 'failure', 'event' => 'push', 'head_branch' => 'main', 'run_number' => 6, 'run_attempt' => 2,
+            'run_started_at' => '2026-12-01T10:00:00Z', 'created_at' => '2026-12-01T10:00:00Z', 'updated_at' => '2026-12-01T10:02:30Z', 'html_url' => 'https://github.com/acme/app/actions/runs/10', 'actor' => ['login' => 'ada'], 'path' => '.github/workflows/tests.yml'],
+    ]];
+    $pulls = [['number' => 3, 'title' => 'Update phpxe to v0.1.3 (tests failed)', 'draft' => false, 'user' => ['login' => 'github-actions[bot]'], 'head' => ['ref' => 'phpxe-update/v0.1.3', 'sha' => 'abc123'], 'base' => ['ref' => 'main'], 'updated_at' => '2026-12-18T18:00:00Z', 'html_url' => 'https://github.com/acme/app/pull/3']];
+    $checks = ['total_count' => 2, 'check_runs' => [['name' => 'tests (ubuntu)', 'status' => 'completed', 'conclusion' => 'success'], ['name' => 'tests (windows)', 'status' => 'completed', 'conclusion' => 'failure']]];
+    $answer = fn(int $status, array $body, string $etag = '"e1"') => ['code' => $status >= 400 ? 1 : 0, 'out' => "HTTP/2.0 $status X\r\nEtag: $etag\r\nX-Ratelimit-Remaining: " . (4000 - count($calls)) . "\r\n\r\n" . json_encode($body)];
+    Activity::$gh = function (array $argv) use (&$calls, $runs, $pulls, $checks, $answer) {
+        $calls[] = $argv;
+        $path = end($argv);
+        $conditional = in_array('If-None-Match: "e1"', $argv, true);
+        return match (true) {
+            str_starts_with($path, 'repos/acme/gone/') => ['code' => 1, 'out' => "HTTP/2.0 404 Not Found\r\n\r\n{\"message\":\"Not Found\"}gh: Not Found (HTTP 404)"],
+            $conditional => ['code' => 1, 'out' => "HTTP/2.0 304 Not Modified\r\nEtag: \"e1\"\r\n\r\n"],
+            str_contains($path, '/actions/runs?') => $answer(200, $runs),
+            str_contains($path, '/pulls?') => $answer(200, $pulls),
+            str_contains($path, '/check-runs') => $answer(200, $checks),
+            default => ['code' => 1, 'out' => "unexpected $path"],
+        };
+    };
+    try
+    {
+        $s = $act->Snapshot();
+        same(['acme/app', 'acme/gone'], array_map(fn($r) => $r['repo'], $s['repos']));
+        same(1, count($s['running']));
+        same(['running', true, 'tests', 'Fix it', 'ada', 'tests.yml'], [$s['running'][0]['state'], $s['running'][0]['active'], $s['running'][0]['name'], $s['running'][0]['title'], $s['running'][0]['actor'], $s['running'][0]['workflow']]);
+        same(2, count($s['runs']));
+        $old = $s['runs'][1];
+        same(['failure', false, 150, 2], [$old['state'], $old['active'], $old['seconds'], $old['attempt']]);
+        same(1, count($s['pulls']));
+        same(['failure', 2, ['tests (windows)']], [$s['pulls'][0]['checks']['state'], $s['pulls'][0]['checks']['total'], $s['pulls'][0]['checks']['failed']]);
+        same('phpxe-update/v0.1.3', $s['pulls'][0]['head']);
+        same([['repo' => 'acme/gone', 'error' => 'Not Found']], $s['problems']);
+        check($s['signedIn']);
+        check($s['rate']['remaining'] > 0);
+        // Asked again: every call carries the ETag, GitHub says 304, and the answer kept from last time is used.
+        $before = count($calls);
+        $s2 = $act->Snapshot();
+        $again = array_slice($calls, $before);
+        check(count(array_filter($again, fn($c) => in_array('If-None-Match: "e1"', $c, true))) === 3, 'the three good answers are asked for conditionally');
+        same($s['pulls'][0]['checks'], $s2['pulls'][0]['checks']);
+        same(2, count($s2['runs']));
+    }
+    finally
+    {
+        Activity::$gh = null;
+    }
+});
+
+test('Activity::Dispatch reads workflow_dispatch and its inputs from a workflow file', function () {
+    $yaml = "name: Notify\non:\n  push:\n    tags: ['v*']\n  workflow_dispatch:\n    inputs:\n      version:\n        description: 'Version to announce, like 0.1.3 (default: the latest tag)'\n        required: false\n        default: ''\n      kind:\n        type: choice\n        options:\n          - all\n          - some\n        default: all\n      dry:\n        type: boolean\n        required: true\n        description: \"Only say what would happen\"\n\npermissions: {}\njobs:\n  x:\n    runs-on: ubuntu-latest\n";
+    $d = Activity::Dispatch($yaml);
+    check($d['dispatch']);
+    same(['version', 'kind', 'dry'], array_column($d['inputs'], 'name'));
+    same(['string', 'choice', 'boolean'], array_column($d['inputs'], 'type'));
+    same(['all', 'some'], $d['inputs'][1]['options']);
+    same('all', $d['inputs'][1]['default']);
+    same([true, 'Only say what would happen'], [$d['inputs'][2]['required'], $d['inputs'][2]['description']]);
+    same('Version to announce, like 0.1.3 (default: the latest tag)', $d['inputs'][0]['description']);
+    same(['dispatch' => true, 'inputs' => []], Activity::Dispatch("on: [push, workflow_dispatch]\njobs: {}\n"));
+    same(['dispatch' => true, 'inputs' => []], Activity::Dispatch("on:\n  workflow_dispatch:\n  push:\n"));
+    same(['dispatch' => false, 'inputs' => []], Activity::Dispatch("on:\n  push:\n    tags: ['v*']\njobs: {}\n"));
+    same(['dispatch' => false, 'inputs' => []], Activity::Dispatch("on:\n  workflow_call:\n    inputs:\n      version:\n        type: string\n"));
+});
+
+test('Activity actions are gh argument lists with checked names and numbers', function () use ($tmp) {
+    $store = new Store("$tmp/activity3.sqlite");
+    $act = new Activity($store, "$tmp/activity-cache3");
+    $calls = [];
+    Activity::$gh = function (array $argv) use (&$calls) {
+        $calls[] = $argv;
+        $path = end($argv);
+        if ($argv[1] === 'api' && str_ends_with($path, '/actions/workflows?per_page=100'))
+            return ['code' => 0, 'out' => "HTTP/2.0 200 OK\r\n\r\n" . json_encode(['workflows' => [
+                ['id' => 1, 'name' => 'Notify consumers', 'path' => '.github/workflows/notify.yml', 'state' => 'active'],
+                ['id' => 2, 'name' => 'Release', 'path' => '.github/workflows/release.yml', 'state' => 'active'],
+                ['id' => 3, 'name' => 'Old', 'path' => '.github/workflows/old.yml', 'state' => 'disabled_manually']]])];
+        if ($argv[1] === 'api' && preg_match('~^repos/[^/]+/[^/]+$~', $path))
+            return ['code' => 0, 'out' => "HTTP/2.0 200 OK\r\n\r\n" . json_encode(['default_branch' => 'trunk'])];
+        if ($argv[1] === 'api' && str_contains($path, '/contents/'))
+            return ['code' => 0, 'out' => "HTTP/2.0 200 OK\r\n\r\n" . json_encode(['encoding' => 'base64', 'content' => base64_encode(str_ends_with($path, 'notify.yml')
+                ? "on:\n  workflow_dispatch:\n    inputs:\n      version:\n        default: ''\n      repos:\n        required: true\n" : "on:\n  push:\n")])];
+        return ['code' => 0, 'out' => ''];
+    };
+    try
+    {
+        same('Started again.', $act->Rerun('acme/app', 42, false));
+        same(['gh', 'run', 'rerun', '42', '-R', 'acme/app'], end($calls));
+        $act->Rerun('acme/app', 42, true);
+        same(['gh', 'run', 'rerun', '42', '-R', 'acme/app', '--failed'], end($calls));
+        $act->Cancel('acme/app', 42);
+        same(['gh', 'run', 'cancel', '42', '-R', 'acme/app'], end($calls));
+        throws(fn() => $act->Cancel('acme/app', 0), 'number');
+        throws(fn() => $act->Rerun('acme/app; rm -rf /', 1, false), 'repository');
+        $act->Merge('acme/app', 7, 'squash', true);
+        same(['gh', 'pr', 'merge', '7', '-R', 'acme/app', '--squash', '--delete-branch'], end($calls));
+        throws(fn() => $act->Merge('acme/app', 7, 'fast', false), 'squash');
+        $act->Close('acme/app', 7);
+        same(['gh', 'pr', 'close', '7', '-R', 'acme/app'], end($calls));
+        $w = $act->Workflows('acme/app');
+        same('trunk', $w['branch']);
+        same(['notify.yml', 'release.yml'], array_column($w['workflows'], 'file'));
+        same([true, false], array_column($w['workflows'], 'dispatch'));
+        same(['version', 'repos'], array_column($w['workflows'][0]['inputs'], 'name'));
+        same('Started Notify consumers on trunk.', $act->Start('acme/app', 'notify.yml', 'trunk', ['version' => '0.1.3', 'repos' => 'acme/x acme/y', 'bogus' => 'dropped']));
+        same(['gh', 'workflow', 'run', 'notify.yml', '-R', 'acme/app', '--ref', 'trunk', '-f', 'version=0.1.3', '-f', 'repos=acme/x acme/y'], end($calls));
+        throws(fn() => $act->Start('acme/app', 'notify.yml', 'trunk', ['version' => '']), 'repos is required');
+        throws(fn() => $act->Start('acme/app', 'release.yml', 'trunk', []), 'started by hand');
+        throws(fn() => $act->Start('acme/app', 'nope.yml', 'trunk', []), 'no workflow');
+        throws(fn() => $act->Start('acme/app', 'notify.yml', '--upload-pack=x', []), 'branch');
+    }
+    finally
+    {
+        Activity::$gh = null;
+    }
 });
 
 test('GitHub: sources, clone folders and gh\'s messages', function () use ($tmp) {

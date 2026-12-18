@@ -1,5 +1,5 @@
 // New app or site: a template, a name, an id (apps only) and a folder; then the job that makes it, and its page.
-import { api, toast, watchJob, pickFolder, qs, qsa } from './ui.js';
+import { api, toast, watchJob, pickFolder, qs, qsa, truthy } from './ui.js';
 
 const form = qs('[data-new-form]');
 const nameIn = form.elements.name;
@@ -7,7 +7,7 @@ const idIn = form.elements.id;
 const parentIn = form.elements.parent;
 const folderIn = form.elements.folder;
 const full = qs('[data-full-path]');
-const hasTool = form.dataset.tool === '1';
+const hasTool = truthy(form.dataset.tool);
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'app';
 let idTouched = false;

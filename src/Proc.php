@@ -140,6 +140,59 @@ final class Proc
         return ['code' => $timedOut ? 124 : $code, 'out' => self::Plain($out), 'timedOut' => $timedOut];
     }
 
+    /**
+     * Runs several programs at the same time (at most $atOnce together) and waits for them all; each result is like
+     * Run()'s, in the order given. For many short calls to the same service (gh asking GitHub about every repository).
+     * @param list<list<string>> $argvs
+     * @return list<array{code: int, out: string, timedOut: bool}>
+     */
+    public static function RunMany(array $argvs, int $timeout = 60, array $env = [], int $atOnce = 12): array
+    {
+        $results = [];
+        $env = self::Env($env);
+        foreach (array_chunk($argvs, max(1, $atOnce), true) as $chunk)
+        {
+            $live = [];
+            foreach ($chunk as $i => $argv)
+            {
+                $p = @proc_open($argv, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, null, $env);
+                if (!is_resource($p))
+                {
+                    $results[$i] = ['code' => 127, 'out' => "Couldn't start {$argv[0]}.", 'timedOut' => false];
+                    continue;
+                }
+                fclose($pipes[0]);
+                stream_set_blocking($pipes[1], false);
+                $live[$i] = ['p' => $p, 'pipe' => $pipes[1], 'out' => ''];
+            }
+            $end = microtime(true) + $timeout;
+            while ($live)
+            {
+                $read = array_map(fn($l) => $l['pipe'], $live);
+                $w = $e = null;
+                if (@stream_select($read, $w, $e, 0, 200000))
+                    foreach ($live as $i => &$l)
+                        if (in_array($l['pipe'], $read, true) && ($chunkRead = fread($l['pipe'], 65536)) !== false)
+                            $l['out'] .= $chunkRead;
+                unset($l);
+                $late = microtime(true) > $end;
+                foreach ($live as $i => $l)
+                {
+                    if (!feof($l['pipe']) && !$late)
+                        continue;
+                    if ($late)
+                        proc_terminate($l['p']);
+                    fclose($l['pipe']);
+                    $code = proc_close($l['p']);
+                    $results[$i] = ['code' => $late ? 124 : $code, 'out' => self::Plain($l['out'] . ($late ? "\n(stopped after {$timeout} s)" : '')), 'timedOut' => $late];
+                    unset($live[$i]);
+                }
+            }
+        }
+        ksort($results);
+        return array_values($results);
+    }
+
     /** Output without terminal colours and carriage-return redraws. */
     public static function Plain(string $s): string
     {
