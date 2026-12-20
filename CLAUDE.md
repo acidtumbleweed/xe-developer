@@ -20,8 +20,9 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   GET /api/terms/{id}?from&wait long-polls only when the server has workers (`$longPoll`: desktop,
   PHP_CLI_SERVER_WORKERS>1, XEDEV_LONG_POLL=1); data is base64. Per app (scope = project path, '' = home pages).
   `runInTerminal(cmd)` types a command into a new one (GitHub sign-in uses it).
-- **Git** = `Git` (porcelain v2, `ENV` no prompts/pager/colour); pull/push/fetch/publish are jobs; commit with
-  ticked files = reset + add of those paths only. The sidebar's marks = `Git::Sync` (GET /api/git/summary, no
+- **Git** = `Git` (porcelain v2, `ENV` no prompts/pager/colour); pull/push/fetch/publish are jobs (publish =
+  `GitHub::PublishSteps`: `gh repo create … --push`, then `gh repo edit --add-topic` `GitHub::TOPIC` with `cwd` = the
+  folder, so every repository made here carries `built-with-phpxe`); commit with ticked files = reset + add of those paths only. The sidebar's marks = `Git::Sync` (GET /api/git/summary, no
   network; also `tag` + `unreleased` = commits since the newest tag), drawn by ui.js `syncLook()`: green ✓ only with nothing to
   commit, push or release (✎ changed, ↑ unpushed, ◆n unreleased, ↓ behind); Fetch all / Pull all = one job (kind `git-all`, `FetchAllSteps`/`PullAllSteps`, pull `--ff-only`) of
   `keep_going` steps (bin/job.php counts a failure and goes on). Tests point HOME at a temp folder: `SetIdentity` writes the GLOBAL

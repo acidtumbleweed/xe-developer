@@ -10,6 +10,8 @@ final class GitHub
 {
     public const SIGN_IN = 'gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git';
     public const SIGN_OUT = 'gh auth logout --hostname github.com';
+    /** The GitHub topic every repository published from here gets: how repositories built with phpxe are found (phpxe's update workflow looks for it, docs/UPDATES.md there). */
+    public const TOPIC = 'built-with-phpxe';
 
     public static function Installed(): bool
     {
@@ -93,7 +95,7 @@ final class GitHub
         return [['label' => "Clone $repo", 'argv' => $argv]];
     }
 
-    /** Puts an app on GitHub: a new repository from its folder, its commits pushed. */
+    /** Puts an app on GitHub: a new repository from its folder, its commits pushed, and the topic TOPIC on it (gh repo edit, in the folder, where the new remote tells gh which repository). */
     public static function PublishSteps(string $root, string $name, bool $private): array
     {
         if (!self::Installed())
@@ -104,6 +106,9 @@ final class GitHub
             throw new \InvalidArgumentException('Make a first commit before publishing.');
         if (Git::Status($root)['remotes'] !== [])
             throw new \InvalidArgumentException('It already has a remote (it\'s published somewhere).');
-        return [['label' => "Publish $name on GitHub", 'argv' => ['gh', 'repo', 'create', $name, $private ? '--private' : '--public', '--source', $root, '--remote', 'origin', '--push']]];
+        return [
+            ['label' => "Publish $name on GitHub", 'argv' => ['gh', 'repo', 'create', $name, $private ? '--private' : '--public', '--source', $root, '--remote', 'origin', '--push']],
+            ['label' => "Mark $name as built with phpxe (topic " . self::TOPIC . ')', 'argv' => ['gh', 'repo', 'edit', '--add-topic', self::TOPIC], 'cwd' => $root],
+        ];
     }
 }

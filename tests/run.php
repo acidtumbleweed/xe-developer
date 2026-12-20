@@ -781,6 +781,30 @@ test('GitHub: sources, clone folders and gh\'s messages', function () use ($tmp)
     same(['git', 'clone', 'https://example.com/x.git', "$tmp/x"], GitHub::CloneSteps('https://example.com/x.git', "$tmp/x")[0]['argv']);
 });
 
+test('GitHub: publishing = gh repo create + push, then the topic built-with-phpxe on the new repository', function () use ($tmp) {
+    $root = "$tmp/publish-me";
+    mkdir($root, 0777, true);
+    file_put_contents("$root/README.md", "# Mine\n");
+    Git::Init($root);
+    Git::SetIdentity($root, 'Test Person', 'test@example.com');
+    if (!GitHub::Installed())
+    {
+        throws(fn() => GitHub::PublishSteps($root, 'mine', true), 'GitHub CLI');
+        return;
+    }
+    throws(fn() => GitHub::PublishSteps($root, 'bad name', true), 'letters, digits');
+    throws(fn() => GitHub::PublishSteps($root, 'mine', true), 'first commit');
+    Git::Commit($root, 'First', null);
+    $steps = GitHub::PublishSteps($root, 'mine', true);
+    same(2, count($steps));
+    same(['gh', 'repo', 'create', 'mine', '--private', '--source', $root, '--remote', 'origin', '--push'], $steps[0]['argv']);
+    same(['gh', 'repo', 'edit', '--add-topic', 'built-with-phpxe'], $steps[1]['argv'], 'the topic, with no repository named');
+    same($root, $steps[1]['cwd'], 'in the folder: its new origin says which repository');
+    same('--public', GitHub::PublishSteps($root, 'mine', false)[0]['argv'][4]);
+    Git::Run($root, ['remote', 'add', 'origin', 'https://github.com/someone/mine.git']);
+    throws(fn() => GitHub::PublishSteps($root, 'mine', true), 'already has a remote');
+});
+
 // endregion
 
 // region plugins and the marketplace
