@@ -666,6 +666,7 @@ final class Projects
                 ...$clone,
                 ['label' => 'Make it a desktop app (phpxe-desktop.json)', 'write' => ['path' => "$folder/phpxe-desktop.json", 'content' => self::XepressManifest($name, $id)]],
                 $install,
+                self::ReleaseFilesStep($folder),
             ];
         }
         if ($site)
@@ -683,7 +684,105 @@ final class Projects
         }
         if ($tool === null)
             throw new \InvalidArgumentException('Install phpxe-desktop first (Setup).');
-        return [['label' => "phpxe-desktop new ({$template})", 'argv' => [$tool, 'new', $folder, '--template', $template, '--name', $name, '--id', $id]]];
+        return [
+            ['label' => "phpxe-desktop new ({$template})", 'argv' => [$tool, 'new', $folder, '--template', $template, '--name', $name, '--id', $id]],
+            self::ReleaseFilesStep($folder),
+        ];
+    }
+
+    // endregion
+
+    // region release files
+
+    /**
+     * What a repository needs to release the app from GitHub (the file in the app => its template in
+     * templates/release/), written by AddReleaseFiles. The same files every xe-* app has: keep them identical to
+     * xe-deploy's (a fix there is a fix here).
+     */
+    public const RELEASE_FILES = [
+        '.github/workflows/release.yml' => 'release.yml',            // a pushed tag v<version> → signed files on a GitHub release
+        'bin/release.sh' => 'release.sh',                             // what that workflow runs (works on your own computer too)
+        '.github/workflows/phpxe-update.yml' => 'phpxe-update.yml',  // a pull request when phpxe is released: on its notice, weekly, by hand
+    ];
+    /** The PHP extensions phpxe-update.yml installs when the manifest names none: the shared workflow's own default. */
+    public const UPDATE_EXTENSIONS = 'pdo_sqlite, mbstring, gd, zip, sodium, fileinfo';
+
+    /** The release files a desktop app's folder doesn't have yet (paths relative to it). */
+    public static function ReleaseFilesMissing(string $root): array
+    {
+        $root = rtrim($root, '/');
+        return array_values(array_filter(array_keys(self::RELEASE_FILES), fn($rel) => !is_file("$root/$rel")));
+    }
+
+    /** The job step that readies a new app for releases (AddReleaseFiles, once the template's files are there). */
+    public static function ReleaseFilesStep(string $folder): array
+    {
+        return ['label' => 'Release files: the GitHub workflow, bin/release.sh, phpxe updates', 'argv' => Proc::Script(dirname(__DIR__) . '/bin/release-files.php', $folder)];
+    }
+
+    /**
+     * Readies a desktop app for releases through xe-deploy and xe-market: writes the release files it lacks (never
+     * over one it has) and, in phpxe-desktop.json, sets build.protect to "pack" when nothing is set (releases carry
+     * their code packed: xe-deploy and xe-market's default list take nothing else) and keeps bin/release.sh and dist/
+     * out of the build. phpxe-update.yml gets the manifest's PHP extensions and checks with `composer test` when
+     * composer.json has that script, else with `composer build`. Returns one line per thing done or left as it was.
+     */
+    public static function AddReleaseFiles(string $root): array
+    {
+        $root = rtrim($root, '/');
+        $file = "$root/phpxe-desktop.json";
+        $manifest = is_file($file) ? json_decode((string)file_get_contents($file)) : null;   // objects: an empty {} must stay one
+        if (!$manifest instanceof \stdClass)
+            throw new \InvalidArgumentException('Only a desktop app (a folder with a phpxe-desktop.json) is released this way.');
+        $composer = is_file("$root/composer.json") ? json_decode((string)file_get_contents("$root/composer.json"), true) : null;
+        $hasTests = isset($composer['scripts']['test']);
+        $extensions = array_values(array_filter((array)($manifest->php->extensions ?? []), fn($e) => is_string($e) && preg_match('/^[a-z0-9_]+$/i', $e)));
+        $fill = ['__EXTENSIONS__' => $extensions ? implode(', ', $extensions) : self::UPDATE_EXTENSIONS, '__TEST__' => $hasTests ? 'composer test' : 'composer build'];
+        $done = [];
+        foreach (self::RELEASE_FILES as $rel => $template)
+        {
+            if (is_file("$root/$rel"))
+            {
+                $done[] = "$rel was there already.";
+                continue;
+            }
+            $content = (string)file_get_contents(dirname(__DIR__) . "/templates/release/$template");
+            if ($content === '')
+                throw new \RuntimeException("xe-developer's template $template is missing.");
+            $dir = dirname("$root/$rel");
+            if (!is_dir($dir) && !@mkdir($dir, 0775, true))
+                throw new \RuntimeException("Couldn't make $dir.");
+            if (@file_put_contents("$root/$rel", strtr($content, $fill)) === false)
+                throw new \RuntimeException("Couldn't write $rel.");
+            if (str_ends_with($rel, '.sh'))
+                @chmod("$root/$rel", 0755);
+            $done[] = "Wrote $rel." . ($template === 'phpxe-update.yml' && !$hasTests ? ' It checks an update with composer build: composer.json has no "test" script yet (change test: there once it has).' : '');
+        }
+        $changed = false;
+        $build = ($manifest->build ?? null) instanceof \stdClass ? $manifest->build : new \stdClass();
+        if (!isset($build->protect))
+        {
+            $build->protect = 'pack';
+            $changed = true;
+            $done[] = 'build.protect is "pack" now: releases carry their code packed.';
+        }
+        elseif ($build->protect !== 'pack')
+            $done[] = "build.protect stays \"{$build->protect}\": xe-deploy releases packed apps only, so make it \"pack\" before a release.";
+        $exclude = is_array($build->exclude ?? null) ? $build->exclude : [];
+        foreach (['bin/release.sh', 'dist/'] as $x)
+            if (!in_array($x, $exclude, true))
+            {
+                $exclude[] = $x;
+                $changed = true;
+                $done[] = "$x is in build.exclude now.";
+            }
+        if ($changed)
+        {
+            $build->exclude = $exclude;
+            $manifest->build = $build;
+            file_put_contents($file, json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+        }
+        return $done;
     }
 
     /**

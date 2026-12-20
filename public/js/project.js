@@ -60,6 +60,17 @@ qs('[data-deploy]')?.addEventListener('click', async (e) => {
   }
   setTimeout(() => { e.target.disabled = false; }, 1500);
 });
+qs('[data-release-files]')?.addEventListener('click', async (e) => {
+  e.target.disabled = true;
+  try {
+    const r = await api('/api/projects/release-files', { p });
+    toast(r.done.join(' '));
+    setTimeout(() => location.reload(), 1200);
+  } catch (err) {
+    toast(err.message, 'error');
+    e.target.disabled = false;
+  }
+});
 qsa('[data-open-folder]').forEach((b) => b.addEventListener('click', () => api('/api/open-folder', { p, what: b.dataset.openFolder }).catch((err) => toast(err.message, 'error'))));
 qs('[data-forget-project]').addEventListener('click', async () => {
   if (!confirm('Take this app off your list? Its folder and files stay where they are.')) return;

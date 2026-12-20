@@ -187,6 +187,10 @@ function project_view(array $project): array
         'url' => link_to('/project', ['p' => $project['path']]),
         'editUrl' => link_to('/edit', ['p' => $project['path']]),
         'built' => $project['built'] ? $project['built'] + ['sizeText' => size_text($project['built']['size']), 'when' => date('j M Y, H:i', $project['built']['time'])] : null,
+        // The release files a desktop app lacks (the page offers to add them).
+        'releaseMissing' => $missing = empty($project['site']) && empty($project['source']) ? Projects::ReleaseFilesMissing($project['path']) : [],
+        'releaseMissingCount' => count($missing),
+        'releaseMissingText' => implode(', ', $missing),
     ];
 }
 
@@ -409,6 +413,16 @@ try
             fail('It\'s a desktop app already.');
         Projects::MakeDesktop($project['path'], (string)($b['name'] ?? ''), (string)($b['id'] ?? ''));
         json_out(['ok' => true]);
+    }
+
+    // An app readied for releases: the GitHub release workflow, bin/release.sh and the phpxe update workflow it lacks,
+    // build.protect "pack" (nothing it has is touched).
+    if ($method === 'POST' && $path === '/api/projects/release-files')
+    {
+        $project = project_at($store, body()['p'] ?? null);
+        if (!empty($project['site']) || !empty($project['source']))
+            fail('Only a desktop app is released this way.');
+        json_out(['ok' => true, 'done' => Projects::AddReleaseFiles($project['path'])]);
     }
 
     if ($method === 'POST' && $path === '/api/projects/remove')

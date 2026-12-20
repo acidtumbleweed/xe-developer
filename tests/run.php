@@ -168,6 +168,55 @@ test('Command-line apps: arguments after --, a line for the terminal, script mod
     same('/x/pd', Projects::NewSteps('console', "$tmp/newcli", 'Cli', 'com.example.c', '/x/pd', '0.4.0')[0]['argv'][0]);
 });
 
+test('Release files: the GitHub workflow, bin/release.sh and phpxe updates are written once, and the manifest readied', function () use ($tmp) {
+    $root = "$tmp/rel-app";
+    mkdir($root, 0777, true);
+    file_put_contents("$root/phpxe-desktop.json", json_encode(['id' => 'com.example.rel', 'name' => 'Rel', 'version' => '0.1.0', 'php' => ['extensions' => ['sodium', 'mbstring']], 'build' => ['mode' => 'bundled', 'exclude' => ['*.md']], 'window' => new stdClass()], JSON_PRETTY_PRINT));
+    file_put_contents("$root/composer.json", json_encode(['scripts' => ['build' => 'x', 'test' => 'php tests/run.php']]));
+    same(['.github/workflows/release.yml', 'bin/release.sh', '.github/workflows/phpxe-update.yml'], Projects::ReleaseFilesMissing($root));
+    $done = Projects::AddReleaseFiles($root);
+    same([], Projects::ReleaseFilesMissing($root));
+    same(file_get_contents(dirname(__DIR__) . '/templates/release/release.yml'), file_get_contents("$root/.github/workflows/release.yml"), 'the workflow as it is');
+    same(file_get_contents(dirname(__DIR__) . '/templates/release/release.sh'), file_get_contents("$root/bin/release.sh"));
+    check(is_executable("$root/bin/release.sh"), 'bin/release.sh runs');
+    $update = file_get_contents("$root/.github/workflows/phpxe-update.yml");
+    check(str_contains($update, 'extensions: sodium, mbstring'), 'the manifest\'s extensions');
+    check(str_contains($update, 'test: composer test'), 'composer.json has a test script');
+    check(str_contains($update, 'schedule:') && str_contains($update, 'repository_dispatch:'), 'runs on a schedule as well as on phpxe\'s notice');
+    check(!str_contains($update, '__'), 'every blank filled in');
+    $m = json_decode(file_get_contents("$root/phpxe-desktop.json"), true);
+    same('pack', $m['build']['protect']);
+    same(['*.md', 'bin/release.sh', 'dist/'], $m['build']['exclude']);
+    same('bundled', $m['build']['mode'], 'the rest stays');
+    check(str_contains(file_get_contents("$root/phpxe-desktop.json"), '"window": {}'), 'an empty {} stays an object');
+    check(in_array('Wrote bin/release.sh.', $done, true) && in_array('build.protect is "pack" now: releases carry their code packed.', $done, true), implode(' ', $done));
+    // Again: nothing overwritten, nothing changed.
+    file_put_contents("$root/bin/release.sh", "#!/bin/sh\necho mine\n");
+    $again = Projects::AddReleaseFiles($root);
+    same("#!/bin/sh\necho mine\n", file_get_contents("$root/bin/release.sh"), 'a file there already is kept');
+    same($m, json_decode(file_get_contents("$root/phpxe-desktop.json"), true));
+    same(3, count(array_filter($again, fn($d) => str_contains($d, 'was there already'))), implode(' ', $again));
+    // A protect of its own is left, with a word; no extensions and no test script = the shared workflow's default and composer build.
+    $other = "$tmp/rel-none";
+    mkdir($other, 0777, true);
+    file_put_contents("$other/phpxe-desktop.json", json_encode(['id' => 'com.example.none', 'name' => 'None', 'build' => ['protect' => 'strip']]));
+    $done = Projects::AddReleaseFiles($other);
+    same('strip', json_decode(file_get_contents("$other/phpxe-desktop.json"), true)['build']['protect']);
+    check((bool)array_filter($done, fn($d) => str_contains($d, 'stays "strip"')), implode(' ', $done));
+    $update = file_get_contents("$other/.github/workflows/phpxe-update.yml");
+    check(str_contains($update, 'extensions: ' . Projects::UPDATE_EXTENSIONS) && str_contains($update, 'test: composer build'), $update);
+    check((bool)array_filter($done, fn($d) => str_contains($d, 'no "test" script')), implode(' ', $done));
+    throws(fn() => Projects::AddReleaseFiles("$tmp/nowhere"), 'desktop app');
+    // New desktop apps get them as the job's last step; sites don't.
+    $steps = Projects::NewSteps('hello', "$tmp/new-hello", 'Hello', 'com.example.hello', '/x/pd');
+    same(2, count($steps));
+    same("$tmp/new-hello", end($steps[1]['argv']));
+    check(str_ends_with($steps[1]['argv'][count($steps[1]['argv']) - 2], 'bin/release-files.php'), implode(' ', $steps[1]['argv']));
+    $xp = Projects::NewSteps('xepress', "$tmp/new-xp", 'Xp', 'com.example.xp', null);
+    same('Release files: the GitHub workflow, bin/release.sh, phpxe updates', end($xp)['label'], 'an xepress app too, after composer install');
+    check(!array_filter(Projects::NewSteps('site', "$tmp/new-site2", 'Site', '', null), fn($s) => str_contains($s['label'], 'Release files')), 'not for a site');
+});
+
 test('phpxe and phpxe-desktop checkouts are projects of their own, with their own tasks', function () use ($tmp) {
     $phpxe = "$tmp/src/phpxe";
     @mkdir("$phpxe/packages", 0777, true);
@@ -801,6 +850,8 @@ test('GitHub: publishing = gh repo create + push, then the topic built-with-phpx
     same(['gh', 'repo', 'edit', '--add-topic', 'built-with-phpxe'], $steps[1]['argv'], 'the topic, with no repository named');
     same($root, $steps[1]['cwd'], 'in the folder: its new origin says which repository');
     same('--public', GitHub::PublishSteps($root, 'mine', false)[0]['argv'][4]);
+    same('acme/mine', GitHub::PublishSteps($root, 'acme/mine', true)[0]['argv'][3], 'an organisation\'s repository');
+    throws(fn() => GitHub::PublishSteps($root, 'a/b/c', true), 'letters, digits');
     Git::Run($root, ['remote', 'add', 'origin', 'https://github.com/someone/mine.git']);
     throws(fn() => GitHub::PublishSteps($root, 'mine', true), 'already has a remote');
 });

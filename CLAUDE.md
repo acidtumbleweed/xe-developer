@@ -82,6 +82,15 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   POST /api/projects/make-desktop). Template `site` = templates/site/ → templates/site.json (`bin/site-template.php`;
   build.exclude would strip pages/ and *.md from the folder itself), names filled in by `SiteFiles` (escaped per file
   type; a test checks site.json matches the folder), its name in composer.json `extra.name`.
+- **Release files** = `Projects::RELEASE_FILES` (templates/release/{release.yml, release.sh, phpxe-update.yml} →
+  .github/workflows/release.yml, bin/release.sh, .github/workflows/phpxe-update.yml; the first two are xe-deploy's
+  byte for byte: keep them so; phpxe-update.yml has `__EXTENSIONS__` = the manifest's php.extensions else
+  `UPDATE_EXTENSIONS`, `__TEST__` = `composer test` if composer.json has that script else `composer build`, and runs on
+  dispatch + a weekly schedule, since phpxe's notify reaches only its own account's repositories). `AddReleaseFiles`
+  never overwrites, and readies the manifest as objects ({} stays): protect `pack` when unset (another value stays,
+  with a word), bin/release.sh + dist/ in build.exclude. `ReleaseFilesMissing` → the page's note + POST
+  /api/projects/release-files; `ReleaseFilesStep` (bin/release-files.php via `Proc::Script`) is the last step of every
+  new desktop app (not sites).
 - **Source projects** = phpxe / phpxe-desktop checkouts (`Projects::SOURCES` by composer name + a `needs` file;
   `InspectSource`, `source` true): page pages/source.html + source.js (tasks, Composer, Git, Release; no Run/Build/
   Plugins/Manifest/Check), tasks = `SourceTasks` (job steps; POST /api/projects/task, kind `task`). Run/build refuse

@@ -66,7 +66,7 @@ function render() {
 
     <form class="card publish" data-publish hidden>
       <div class="card-head"><h2>Put it on GitHub</h2></div>
-      <p class="muted small">Makes a repository on your GitHub account, adds it as <code>origin</code>, pushes ${esc(s.branch || 'this branch')} and gives it the topic <code>built-with-phpxe</code> (how repositories built with phpxe are found). Uses the GitHub CLI: sign in on the GitHub page first.</p>
+      <p class="muted small">Makes a repository on your GitHub account (or <code>organisation/name</code>), adds it as <code>origin</code>, pushes ${esc(s.branch || 'this branch')} and gives it the topic <code>built-with-phpxe</code> (how repositories built with phpxe are found). Uses the GitHub CLI: sign in on the GitHub page first.</p>
       <div class="row">
         <input type="text" name="name" value="${esc(panel().dataset.githubName)}" spellcheck="false" required aria-label="Repository name">
         <label class="check"><input type="checkbox" name="private" checked> Private</label>

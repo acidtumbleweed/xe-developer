@@ -1,0 +1,28 @@
+# Opens a pull request that updates phpxe when a new version is out: phpxe's shared update-phpxe workflow (its
+# docs/UPDATES.md) updates composer.lock, runs the check below and opens the pull request. One whose check failed is
+# only ever opened, never merged by itself. Written by xe-developer; yours to change.
+#
+# It runs when phpxe's notify-consumers workflow sends a repository_dispatch (that reaches the repositories of the
+# account running it), once a week by itself (so a repository anywhere gets the update), and by hand from the Actions
+# tab. A run with nothing new ends without doing anything. Once per repository: Settings → Actions → General →
+# Workflow permissions → "Allow GitHub Actions to create and approve pull requests".
+name: phpxe update
+
+on:
+  repository_dispatch:
+    types: [phpxe-release]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+jobs:
+  update:
+    uses: acidtumbleweed/phpxe/.github/workflows/update-phpxe.yml@main
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      version: ${{ github.event.client_payload.version || '' }}
+      extensions: __EXTENSIONS__
+      test: __TEST__
+      merge: false

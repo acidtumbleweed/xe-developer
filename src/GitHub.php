@@ -95,13 +95,16 @@ final class GitHub
         return [['label' => "Clone $repo", 'argv' => $argv]];
     }
 
-    /** Puts an app on GitHub: a new repository from its folder, its commits pushed, and the topic TOPIC on it (gh repo edit, in the folder, where the new remote tells gh which repository). */
+    /**
+     * Puts an app on GitHub: a new repository ($name, or organisation/name) from its folder, its commits pushed, and
+     * the topic TOPIC on it (gh repo edit, in the folder, where the new remote tells gh which repository).
+     */
     public static function PublishSteps(string $root, string $name, bool $private): array
     {
         if (!self::Installed())
             throw new \InvalidArgumentException('Install the GitHub CLI (gh) and sign in first.');
-        if (!preg_match('~^[\w.\-]{1,100}$~', $name))
-            throw new \InvalidArgumentException('A repository name is letters, digits, ., - and _.');
+        if (!preg_match('~^(?:[\w.\-]{1,39}/)?[\w.\-]{1,100}$~', $name))
+            throw new \InvalidArgumentException('A repository name is letters, digits, ., - and _ (organisation/name for an organisation\'s).');
         if (Git::Run($root, ['rev-parse', '--verify', 'HEAD'])['code'] !== 0)
             throw new \InvalidArgumentException('Make a first commit before publishing.');
         if (Git::Status($root)['remotes'] !== [])
