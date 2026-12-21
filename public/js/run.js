@@ -76,6 +76,9 @@ function runner(o) {
       } catch { /* asked again */ }
       await new Promise((ok) => setTimeout(ok, 250));
     }
+    // Nothing to show: say so, instead of a Stop button beside a site that never came (a build or setup step that failed, say).
+    if (!runningId) toast('It stopped before the site answered: its log below says why.', 'error');
+    else toast(`The site hasn't answered yet at ${url}: 🗔 Preview or Browser ↗ show it once it does.`);
   }
   openLink?.addEventListener('click', (e) => { e.preventDefault(); if (runningId) openSite(); else toast(`Serve it first (${web ? '🌐' : '▶'} Serve).`); });
   showRunning();
