@@ -316,6 +316,82 @@ test('phpxe sites: found by composer.json or phpxe.json, served by PHP\'s own se
     throws(fn() => Projects::MakeDesktop("$tmp/sites/none", 'X', 'com.example.x'), 'no phpxe-desktop.json');
 });
 
+test('apps that are also websites (phpxe-web.json): the web side, its server, its setup once, words filled in, problems said', function () use ($tmp) {
+    $app = "$tmp/hybrid";
+    @mkdir("$app/web/public", 0777, true);
+    @mkdir("$app/public", 0777, true);
+    @mkdir("$app/vendor", 0777, true);
+    @mkdir("$app/.git", 0777, true);
+    file_put_contents("$app/.gitignore", "/vendor/\n");
+    file_put_contents("$app/phpxe-desktop.json", json_encode(['id' => 'com.example.hybrid', 'name' => 'Hybrid', 'version' => '1.0.0', 'dev' => ['run' => ['vendor/bin/phpxe build pages build']]]));
+    file_put_contents("$app/web/public/index.php", '<?php');
+    file_put_contents("$app/phpxe-web.json", json_encode([
+        'docroot' => 'web/public', 'start' => '/',
+        'php' => ['version' => '>=8.2', 'extensions' => ['sodium'], 'ini' => ['memory_limit' => '256M']],
+        'env' => ['MY_CONFIG' => '{local}/config.php', 'MY_PORT' => '{port}'],
+        'setup' => ['run' => ['php bin/setup --data={local}/data', 'touch "{local}/config.php"'], 'makes' => '{local}/config.php'],
+    ]));
+    $p = Projects::Inspect($app);
+    same('app', $p['kind'], 'still a desktop app');
+    $w = $p['web'];
+    same(null, $w['problem']);
+    same(['web/public', 'web/public/index.php', '/', '>=8.2', ['sodium'], ['memory_limit' => '256M'], true, null],
+        [$w['docroot'], $w['entry'], $w['start'], $w['version'], $w['extensions'], $w['ini'], $w['local'], $w['build']], 'the entry is docroot/index.php when it is there');
+    $port = Projects::SitePort($app);
+    same("http://127.0.0.1:$port/", Projects::WebUrl($p, $port));
+    same(['-d', 'memory_limit=256M', '-S', '127.0.0.1:9100', '-t', 'web/public', 'web/public/index.php'], array_slice(Projects::WebArgv($p, 9100), -7));
+    $env = Projects::WebEnv($p, 9100);
+    same(["$app/.phpxe-web/config.php", '9100', '4'], [$env['MY_CONFIG'], $env['MY_PORT'], $env['PHP_CLI_SERVER_WORKERS']]);
+    same([['vendor/bin/phpxe', 'build', 'pages', 'build']], Projects::WebBuildCommands($p), 'the build is the app\'s dev.run unless the file says otherwise');
+
+    // Setup: steps until what they make is there; the {local} folder made and kept out of Git (one line, once).
+    $steps = Projects::WebSetupSteps($p, 9100);
+    same(2, count($steps));
+    same([Proc::AppPhp()[0], 'bin/setup', "--data=$app/.phpxe-web/data"], $steps[0]['argv'], 'php = the php on PATH, words filled in');
+    same(['Set up: php bin/setup --data=.phpxe-web/data', $app], [$steps[0]['label'], $steps[0]['cwd']]);
+    same(['touch', "$app/.phpxe-web/config.php"], $steps[1]['argv']);
+    check(is_dir("$app/.phpxe-web"), 'the local folder is made');
+    same("/vendor/\n/.phpxe-web/\n", file_get_contents("$app/.gitignore"));
+    touch("$app/.phpxe-web/config.php");
+    same([], Projects::WebSetupSteps($p, 9100), 'nothing once the config is there');
+    same("/vendor/\n/.phpxe-web/\n", file_get_contents("$app/.gitignore"), 'the ignore line once');
+
+    // Problems are said (the page shows them, Serve refuses), never thrown: the app still shows.
+    $problem = function (string $json) use ($app): string {
+        file_put_contents("$app/phpxe-web.json", $json);
+        $p = Projects::Inspect($app);
+        same('app', $p['kind']);
+        return (string)$p['web']['problem'];
+    };
+    check(str_contains($problem('{"docroot": "nowhere"}'), "nowhere/ isn't there"));
+    check(str_contains($problem('{"entry": "../x.php"}'), 'inside the app'));
+    check(str_contains($problem('{"entry": "/etc/passwd"}'), 'inside the app'));
+    check(str_contains($problem('{"setup": {"run": ["x"], "makes": "{home}/../x"}}'), 'inside the app'));
+    check(str_contains($problem('{"env": {"PATH": "/x"}}'), 'env is'));
+    check(str_contains($problem('{"env": {"PHPXE_DESKTOP": "1"}}'), 'env is'));
+    check(str_contains($problem('{"env": {"lower": "1"}}'), 'env is'));
+    check(str_contains($problem('{"start": "nope"}'), 'start is a path'));
+    check(str_contains($problem('{"php": {"ini": {"memory_limit": "a b"}}}'), 'php.ini is'));
+    check(str_contains($problem('{"setup": {"makes": "x"}}'), 'setup is'));
+    check(str_contains($problem('{"deploy": {}}'), "doesn't know"));
+    check(str_contains($problem('nope'), 'valid JSON'));
+    same('', $problem('{}'), 'nothing to say about an empty file');
+
+    // {} = public/ in a browser: no entry without an index.php there; "build": [] = no build step; no {local}.
+    file_put_contents("$app/phpxe-web.json", '{"build": []}');
+    $p = Projects::Inspect($app);
+    same(['public', null, [], false, []], [$p['web']['docroot'], $p['web']['entry'], Projects::WebBuildCommands($p), $p['web']['local'], Projects::WebSetupSteps($p, 9100)]);
+    same('http://127.0.0.1:9100/', Projects::WebUrl($p, 9100));
+
+    // No file, no web side; a site has none either.
+    @mkdir("$tmp/hybrid-none/public", 0777, true);
+    file_put_contents("$tmp/hybrid-none/phpxe-desktop.json", json_encode(['id' => 'com.example.none', 'name' => 'None']));
+    same(null, Projects::Inspect("$tmp/hybrid-none")['web']);
+    @mkdir("$tmp/hybrid-site", 0777, true);
+    file_put_contents("$tmp/hybrid-site/phpxe.json", '{}');
+    same(null, Projects::Inspect("$tmp/hybrid-site")['web']);
+});
+
 test('Adding packages and cloning repositories: names, constraints, addresses and folders are checked', function () use ($tmp) {
     same(['monolog/monolog', ''], Projects::PackageArg('Monolog/Monolog'));
     same(['acidtumbleweed/phpxe-bulma', '^1.2 || dev-main'], Projects::PackageArg('acidtumbleweed/phpxe-bulma:^1.2 || dev-main'));

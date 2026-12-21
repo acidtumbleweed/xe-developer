@@ -304,10 +304,22 @@ async function carryOut(turn, a) {
         if (p === h.p && qs('[data-console]')) watchJob(r.job, { onDone: () => window.dispatchEvent(new CustomEvent('xe:run', { detail: { p, job: '' } })) });
         return set(a, 'done', r.already ? 'it was running already' : 'its window opens in a moment');
       }
+      case 'serve_app': {
+        // The web side of an app: PHP's own server on it; the page's 🌐 Serve shows it once it answers.
+        const r = await api('/api/projects/serve', { p });
+        window.dispatchEvent(new CustomEvent('xe:run', { detail: { p, job: r.job, web: true, url: r.url, show: p === h.p ? r.show : 'none' } }));
+        return set(a, 'done', r.already ? `it was serving already at ${r.url}` : `PHP's server starts at ${r.url}`);
+      }
       case 'stop_app': {
-        if (!a.job) return set(a, 'skipped', "it isn't running");
-        await api('/api/jobs/stop', { id: a.job });
-        window.dispatchEvent(new CustomEvent('xe:run', { detail: { p, job: '' } }));
+        if (!a.job && !a.serve) return set(a, 'skipped', "it isn't running");
+        if (a.job) {
+          await api('/api/jobs/stop', { id: a.job });
+          window.dispatchEvent(new CustomEvent('xe:run', { detail: { p, job: '' } }));
+        }
+        if (a.serve) {
+          await api('/api/jobs/stop', { id: a.serve });
+          window.dispatchEvent(new CustomEvent('xe:run', { detail: { p, job: '', web: true } }));
+        }
         return set(a, 'done');
       }
       case 'build_app':

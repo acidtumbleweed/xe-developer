@@ -88,6 +88,7 @@ final class Projects
             'git' => is_dir("$root/.git"),
             'built' => self::Built($root, $manifest),
             'source' => false,
+            'web' => self::InspectWeb($root),
         ];
     }
 
@@ -132,10 +133,11 @@ final class Projects
             'docroot' => $docroot,
             'router' => $router,
             'composerBuild' => isset($composer['scripts']['build']),
+            'web' => null,
         ];
     }
 
-    /** A site's port: the one in its Run options, else one of its own (stable per folder, 8100–8899). */
+    /** The port for a site, or for an app's web side: the one in its Run options, else one of its own (stable per folder, 8100–8899). */
     public static function SitePort(string $root, array $runOptions = []): int
     {
         $port = (int)($runOptions['port'] ?? 0);
@@ -150,6 +152,215 @@ final class Projects
             $argv[] = $project['router'];
         return $argv;
     }
+
+    // region the web side of an app (phpxe-web.json)
+
+    /**
+     * The file beside phpxe-desktop.json that says how an app's pages are also a website: its docroot, front
+     * controller, start path, php.ini settings, environment, one-time setup and build. A file of its own because
+     * phpxe-desktop's manifest refuses keys it doesn't know, and because the web side is the tools' business, never
+     * the launcher's. Keys as phpxe-desktop.json spells them where they mean the same thing.
+     */
+    public const WEB_FILE = 'phpxe-web.json';
+    /** `{local}`: the folder in the project for this computer's try-out of the web side (a config, data); kept out of Git. */
+    public const WEB_LOCAL = '.phpxe-web';
+    public const WEB_KEYS = ['docroot', 'entry', 'start', 'php', 'env', 'setup', 'build'];
+    /** Environment names the web side may not set: the launcher's, and the ones that change which programs run. */
+    private const WEB_ENV_NEVER = ['PATH', 'HOME', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'PHP_INI_SCAN_DIR', 'PHPRC', 'SHELL', 'USER'];
+
+    /**
+     * An app's web side from phpxe-web.json, else null. Paths are relative to the app folder; `{project}`, `{local}`,
+     * `{home}` and `{port}` in env values, setup commands and `makes` are filled in when it's served (`WebFill`).
+     * Anything wrong is `problem` (the page says so and Serve refuses), never an exception: the app still shows.
+     * @return array{docroot: string, entry: ?string, start: string, version: string, extensions: list<string>, ini: array<string, string>,
+     *   env: array<string, string>, setup: list<string>, makes: ?string, build: ?list<string>, local: bool, problem: ?string}|null
+     */
+    public static function InspectWeb(string $root): ?array
+    {
+        $file = "$root/" . self::WEB_FILE;
+        if (!is_file($file))
+            return null;
+        $out = ['docroot' => 'public', 'entry' => null, 'start' => '/', 'version' => '', 'extensions' => [], 'ini' => [], 'env' => [],
+            'setup' => [], 'makes' => null, 'build' => null, 'local' => false, 'problem' => null];
+        try
+        {
+            $w = json_decode((string)file_get_contents($file), true);
+            if (!is_array($w))
+                throw new \InvalidArgumentException(self::WEB_FILE . ' isn\'t valid JSON: ' . json_last_error_msg());
+            foreach (array_keys($w) as $k)
+                if (!in_array($k, self::WEB_KEYS, true))
+                    throw new \InvalidArgumentException(self::WEB_FILE . " has a key it doesn't know: \"$k\" (it takes " . implode(', ', self::WEB_KEYS) . ').');
+            $unword = fn(string $v) => (string)preg_replace('~\{(project|local|home|port)\}/?~', '', $v);
+            $plain = function (string $key, mixed $v, bool $words = false) use ($unword): string {
+                if (!is_string($v) || trim($v) === '' || strlen($v) > 500 || str_contains($v, "\0") || str_contains($v, "\n"))
+                    throw new \InvalidArgumentException(self::WEB_FILE . ": $key is a path (one line of text).");
+                $v = trim($v);
+                $bare = $words ? $unword($v) : $v;
+                if (str_starts_with($bare, '/') || preg_match('~(^|/)\.\.(/|$)~', $bare) || str_contains($bare, '{') || str_contains($bare, '}'))
+                    throw new \InvalidArgumentException(self::WEB_FILE . ": $key must be inside the app (a relative path, no ..)" . ($words ? ', or start with {local} or {project}' : '') . '.');
+                return rtrim($v, '/') === '' ? '.' : rtrim($v, '/');
+            };
+            if (array_key_exists('docroot', $w))
+                $out['docroot'] = $plain('docroot', $w['docroot']);
+            if (!is_dir("$root/{$out['docroot']}"))
+                throw new \InvalidArgumentException(self::WEB_FILE . ": the docroot {$out['docroot']}/ isn't there.");
+            if (array_key_exists('entry', $w))
+            {
+                if ($w['entry'] !== null)
+                    $out['entry'] = $plain('entry', $w['entry']);
+            }
+            elseif (is_file("$root/{$out['docroot']}/index.php"))
+                $out['entry'] = ($out['docroot'] === '.' ? '' : "{$out['docroot']}/") . 'index.php';
+            if ($out['entry'] !== null && !is_file("$root/{$out['entry']}"))
+                throw new \InvalidArgumentException(self::WEB_FILE . ": the entry {$out['entry']} isn't there.");
+            if (array_key_exists('start', $w))
+            {
+                if (!is_string($w['start']) || !preg_match('~^/[^\s"\'<>\\\\]{0,199}$~', $w['start']))
+                    throw new \InvalidArgumentException(self::WEB_FILE . ': start is a path of the site, like "/" or "/admin".');
+                $out['start'] = $w['start'];
+            }
+            if (array_key_exists('php', $w))
+            {
+                $php = $w['php'];
+                if (!is_array($php))
+                    throw new \InvalidArgumentException(self::WEB_FILE . ': php is an object (version, extensions, ini).');
+                if (isset($php['version']))
+                    $out['version'] = is_string($php['version']) ? trim($php['version']) : throw new \InvalidArgumentException(self::WEB_FILE . ': php.version is a range like ">=8.2".');
+                foreach ((array)($php['extensions'] ?? []) as $e)
+                    $out['extensions'][] = is_string($e) && preg_match('/^[a-z0-9_]+$/i', $e) ? strtolower($e) : throw new \InvalidArgumentException(self::WEB_FILE . ': php.extensions are names like "sodium".');
+                foreach ((array)($php['ini'] ?? []) as $k => $v)
+                {
+                    if (!is_string($k) || !preg_match('/^[a-z][a-z0-9_.]*$/i', $k) || !is_scalar($v) || strlen((string)$v) > 200 || preg_match('/[\s"\']/', (string)$v))
+                        throw new \InvalidArgumentException(self::WEB_FILE . ': php.ini is {"setting": "value"}, like {"memory_limit": "256M"}.');
+                    $out['ini'][$k] = is_bool($v) ? ($v ? '1' : '0') : (string)$v;
+                }
+            }
+            foreach ((array)($w['env'] ?? []) as $k => $v)
+            {
+                if (!is_string($k) || !preg_match('/^[A-Z_][A-Z0-9_]*$/', $k) || str_starts_with($k, 'PHPXE_') || in_array($k, self::WEB_ENV_NEVER, true)
+                    || !is_scalar($v) || strlen((string)$v) > 500 || str_contains((string)$v, "\0"))
+                    throw new \InvalidArgumentException(self::WEB_FILE . ": env is {\"NAME\": \"value\"}; NAME is upper case, not PHPXE_*, PATH or the loader's.");
+                $out['env'][$k] = (string)$v;
+            }
+            if (array_key_exists('setup', $w))
+            {
+                $setup = $w['setup'];
+                if (!is_array($setup) || !is_array($setup['run'] ?? null) || count($setup['run']) > 20)
+                    throw new \InvalidArgumentException(self::WEB_FILE . ': setup is {"run": ["command", …], "makes": "a file"}: commands run once, before the first Serve, unless the file they make is there.');
+                foreach ($setup['run'] as $cmd)
+                    $out['setup'][] = is_string($cmd) && trim($cmd) !== '' && strlen($cmd) <= 500 && Proc::Split($cmd) !== [] ? trim($cmd) : throw new \InvalidArgumentException(self::WEB_FILE . ': setup.run is a list of commands (text, as you\'d type them).');
+                if (isset($setup['makes']))
+                    $out['makes'] = $plain('setup.makes', $setup['makes'], true);
+                if ($out['setup'] === [] && $out['makes'] !== null)
+                    throw new \InvalidArgumentException(self::WEB_FILE . ': setup.makes without commands in setup.run.');
+            }
+            if (array_key_exists('build', $w))
+            {
+                if (!is_array($w['build']) || count($w['build']) > 20)
+                    throw new \InvalidArgumentException(self::WEB_FILE . ': build is a list of commands run before serving (leave it out for the app\'s own dev.run).');
+                $out['build'] = [];
+                foreach ($w['build'] as $cmd)
+                    $out['build'][] = is_string($cmd) && trim($cmd) !== '' && strlen($cmd) <= 500 && Proc::Split($cmd) !== [] ? trim($cmd) : throw new \InvalidArgumentException(self::WEB_FILE . ': build is a list of commands (text, as you\'d type them).');
+            }
+            $out['local'] = str_contains(implode("\n", [...$out['env'], ...$out['setup'], (string)$out['makes']]), '{local}');
+        }
+        catch (\InvalidArgumentException $e)
+        {
+            $out['problem'] = $e->getMessage();
+        }
+        return $out;
+    }
+
+    /** The words filled into the web side's env values, setup commands and `makes` when it's served. */
+    public static function WebFill(array $project, int $port): array
+    {
+        return [
+            '{project}' => $project['app'] ?? $project['path'],
+            '{local}' => rtrim($project['path'], '/') . '/' . self::WEB_LOCAL,
+            '{home}' => rtrim((string)getenv('HOME'), '/'),
+            '{port}' => (string)$port,
+        ];
+    }
+
+    /** Where the web side answers once served. */
+    public static function WebUrl(array $project, int $port): string
+    {
+        return "http://127.0.0.1:$port" . ($project['web']['start'] ?? '/');
+    }
+
+    /** php -S 127.0.0.1:<port> -t <docroot> [<entry>] for the web side, with its php.ini settings (-d); run in the app folder. */
+    public static function WebArgv(array $project, int $port): array
+    {
+        $w = $project['web'];
+        $argv = Proc::AppPhp();
+        foreach ($w['ini'] as $k => $v)
+            array_push($argv, '-d', "$k=$v");
+        array_push($argv, '-S', "127.0.0.1:$port", '-t', $w['docroot']);
+        if ($w['entry'] !== null)
+            $argv[] = $w['entry'];
+        return $argv;
+    }
+
+    /** The environment PHP gets for the web side, words filled in; its own server answers four requests at once like phpxe-desktop's. */
+    public static function WebEnv(array $project, int $port): array
+    {
+        $fill = self::WebFill($project, $port);
+        return ['PHP_CLI_SERVER_WORKERS' => '4'] + array_map(fn($v) => strtr($v, $fill), $project['web']['env']);
+    }
+
+    /** The web side's build commands as argv lists: its own `build`, else the app's (dev.run). */
+    public static function WebBuildCommands(array $project): array
+    {
+        $build = $project['web']['build'] ?? null;
+        return $build === null ? self::BuildCommands($project) : array_map(fn($cmd) => Proc::Split($cmd), $build);
+    }
+
+    /**
+     * The setup commands as job steps, run in the app folder before the first Serve: none once what they make
+     * (`makes`) is there. Makes the {local} folder first when the web side uses it, and keeps it out of Git.
+     */
+    public static function WebSetupSteps(array $project, int $port): array
+    {
+        $w = $project['web'];
+        $fill = self::WebFill($project, $port);
+        if ($w['local'])
+            self::WebLocalFolder($project['path']);
+        if ($w['makes'] !== null && file_exists(self::WebPath($fill['{project}'], strtr($w['makes'], $fill))))
+            return [];
+        $steps = [];
+        foreach ($w['setup'] as $cmd)
+        {
+            $argv = array_map(fn($a) => strtr($a, $fill), Proc::Split($cmd));
+            if ($argv[0] === 'php')
+                array_splice($argv, 0, 1, Proc::AppPhp());
+            $steps[] = ['label' => 'Set up: ' . strtr($cmd, ['{local}' => self::WEB_LOCAL, '{project}' => '.']), 'argv' => $argv, 'cwd' => $fill['{project}']];
+        }
+        return $steps;
+    }
+
+    /** A path of the web side as a full path: inside the app unless it's already full (a filled-in {local} or {home}). */
+    public static function WebPath(string $app, string $path): string
+    {
+        return str_starts_with($path, '/') ? $path : rtrim($app, '/') . "/$path";
+    }
+
+    /** The {local} folder, made (0700: it may hold a server's config), and a line for it in .gitignore when the project is a repository. */
+    public static function WebLocalFolder(string $root): string
+    {
+        $root = rtrim($root, '/');
+        $dir = "$root/" . self::WEB_LOCAL;
+        if (!is_dir($dir) && !@mkdir($dir, 0700, true))
+            throw new \RuntimeException("Couldn't make $dir.");
+        if (is_dir("$root/.git") || is_file("$root/.gitignore"))
+        {
+            $ignore = (string)@file_get_contents("$root/.gitignore");
+            if (!preg_match('~^/?' . preg_quote(self::WEB_LOCAL, '~') . '/?\s*$~m', $ignore))
+                file_put_contents("$root/.gitignore", ($ignore === '' || str_ends_with($ignore, "\n") ? $ignore : "$ignore\n") . '/' . self::WEB_LOCAL . "/\n");
+        }
+        return $dir;
+    }
+
+    // endregion
 
     /** A checkout of phpxe or phpxe-desktop (see `SOURCES`), else null. */
     public static function InspectSource(string $root): ?array
@@ -190,6 +401,7 @@ final class Projects
             'git' => is_dir("$root/.git"),
             'built' => $built,
             'source' => true,
+            'web' => null,
         ];
     }
 

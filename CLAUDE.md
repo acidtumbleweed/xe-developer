@@ -82,6 +82,20 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   POST /api/projects/make-desktop). Template `site` = templates/site/ → templates/site.json (`bin/site-template.php`;
   build.exclude would strip pages/ and *.md from the folder itself), names filled in by `SiteFiles` (escaped per file
   type; a test checks site.json matches the folder), its name in composer.json `extra.name`.
+- **The web side of an app** (`Projects::InspectWeb`, `project['web']`, null without `Projects::WEB_FILE` =
+  phpxe-web.json beside phpxe-desktop.json; sites and sources have none): docroot, entry (default docroot/index.php),
+  start, php {version, extensions, ini → `-d`}, env (upper-case, never PHPXE_*/PATH/the loader's: `WEB_ENV_NEVER`),
+  setup {run, makes}, build (null = the manifest's dev.run). Anything wrong is `problem`, said on the page, never
+  thrown. Words `{project}` `{local}` `{home}` `{port}` = `WebFill`; `{local}` = `WEB_LOCAL` .phpxe-web/ in the project,
+  made 0700 + a .gitignore line by `WebLocalFolder` (only when the file uses it). Serve = POST /api/projects/serve
+  (kind `serve`, so it runs beside the desktop's `run`): PrepareStep + `Plugins::BuildSteps($project,
+  WebBuildCommands)` + `WebSetupSteps` (none once `makes` exists) + php -S `WebArgv` with env `WebEnv` (+
+  PHP_CLI_SERVER_WORKERS 4), answering url (`WebUrl`, the site port: `SitePort` is the project's, site or web side) +
+  show. Pages: root data-serving/data-web-url, buttons [data-serve]/[data-stop-serve]/[data-preview-web]/[data-open-web]
+  = a second `runner()` in run.js (`wireRun` returns running() and serving(); `xe:run` detail.web says which side);
+  the Overview says it, the Manifest tab shows the file, Run options' Port/Show show for `project[serves]` (site or
+  web), the command preview adds the php -S line. Assistant: `serve_app` (a site's = run_app; context `web_side`,
+  `serving`), `stop_app` carries both job ids.
 - **Release files** = `Projects::RELEASE_FILES` (templates/release/{release.yml, release.sh, phpxe-update.yml} →
   .github/workflows/release.yml, bin/release.sh, .github/workflows/phpxe-update.yml; the first two are xe-deploy's
   byte for byte: keep them so; phpxe-update.yml has `__EXTENSIONS__` = the manifest's php.extensions else

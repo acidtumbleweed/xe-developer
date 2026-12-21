@@ -97,10 +97,10 @@ final class Plugins
     }
 
     /** The app's build commands as job steps (php → your PHP). */
-    public static function BuildSteps(array $project): array
+    public static function BuildSteps(array $project, ?array $commands = null): array
     {
         $steps = [];
-        foreach (Projects::BuildCommands($project) as $argv)
+        foreach ($commands ?? Projects::BuildCommands($project) as $argv)
         {
             if (($argv[0] ?? '') === 'php')
                 array_splice($argv, 0, 1, Proc::AppPhp());

@@ -438,7 +438,7 @@ button.chip.flow:hover:not(:disabled) { background: #3c2626; }
 .options-dialog fieldset { border: 0; padding: 0; margin: 0; gap: 6px; }
 .options-dialog legend { font-weight: 600; margin-bottom: 6px; }
 .options-dialog [hidden] { display: none !important; }
-.command-preview { margin: 16px 0 12px; padding: 8px 10px; background: var(--bg); border-radius: 6px; overflow-wrap: anywhere; }
+.command-preview { margin: 16px 0 12px; padding: 8px 10px; background: var(--bg); border-radius: 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
 
 /* endregion */
 

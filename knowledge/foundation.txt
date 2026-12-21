@@ -18,6 +18,14 @@ in the `docs` look-up: ask for a chapter by name when a detail matters.
   pages use `window.phpxe` (the same, from JavaScript; it only exists on the app's own pages). `Desktop::IsDesktop()` is
   false under a plain web server, so the same app runs in a browser too: keep that working (fall back to a local
   storage folder, hide desktop-only buttons).
+- **An app that is also a website** keeps one shared core (templates, components, the page's JavaScript) and makes
+  only what touches a side thin: a page and an entry module per side, a backend module per side with the same
+  functions, a PHP front controller per side (the desktop's talks to the OS, the web's has accounts and sessions),
+  shared PHP in src/. A `phpxe-web.json` beside `phpxe-desktop.json` declares the web side for the tools (docroot,
+  entry, start, php, env, a one-time setup, build; `{local}` = the project's .phpxe-web/ for this computer's try-out),
+  and xe-developer then offers Serve (PHP's server on the web side) beside Run (the desktop app). phpxe-desktop
+  never reads that file; the desktop build should exclude it and the web-only code. Not every app can be both: only
+  one whose PHP is a store or a service, never one whose PHP is the OS's hands.
 - **Console apps** (`"kind": "console"`): `entry` is a script run with `$argv`, stdin/stdout and an exit code. No
   server, no windows, no Desktop bridge: `PHPXE_DATA`/`PHPXE_CACHE` for folders. Write errors to STDERR, exit non-zero
   on failure, give `help`.

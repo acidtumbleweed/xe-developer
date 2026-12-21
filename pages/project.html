@@ -1,5 +1,5 @@
 <layout title="{project[name]} · xe-developer" script="project" page="project-page">
-<div class="app" data-project="{project[path]}" data-running="{running}" data-console="{project[console]}" data-site="{project[site]}" data-site-url="{siteUrl}" data-name="{project[name]}">
+<div class="app" data-project="{project[path]}" data-running="{running}" data-console="{project[console]}" data-site="{project[site]}" data-site-url="{siteUrl}" data-serving="{serving}" data-web-url="{webUrl}" data-name="{project[name]}">
     <sidebar sidebar="{sidebar}" />
     <main class="main">
         <header class="page-head project-head">
@@ -15,6 +15,11 @@
                     <button type="button" class="split-more" data-options="run" title="Run options">⚙</button>
                 </span>
                 <if cond="{project[site]}"><button type="button" data-preview-site hidden title="Show {siteUrl} in a window of its own">🗔 Preview</button><button type="button" data-open-site hidden title="Open {siteUrl} in your browser">Browser ↗</button></if>
+                <if cond="{project[web]}">
+                    <button type="button" data-serve hidden title="Its web side (phpxe-web.json): PHP's own server on {webUrl}, shown in a preview window or your browser">🌐 Serve</button>
+                    <button type="button" class="danger" data-stop-serve hidden title="Stop PHP's server on {webUrl}">■ Stop web</button>
+                    <button type="button" data-preview-web hidden title="Show {webUrl} in a window of its own">🗔 Preview</button><button type="button" data-open-web hidden title="Open {webUrl} in your browser">Browser ↗</button>
+                </if>
                 <if not cond="{project[site]}"><span class="split">
                     <button type="button" data-build title="phpxe-desktop build: the whole app as one file">Build</button>
                     <button type="button" class="split-more" data-options="build" title="Build options">⚙</button>
@@ -61,6 +66,12 @@
                                 <if cond="{desktop}"><button type="button" class="link-button" data-open-folder="dist">Show it</button></if></p>
                         <else />
                             <p class="muted">Not built yet: Build makes <code>dist/{project[command]}</code>, one file to share.</p>
+                        </if>
+                        <if cond="{project[web]}">
+                            <if cond="{project[webProblem]}"><p class="note warn">{project[webProblem]}</p>
+                            <else /><p>Also a website (<code>phpxe-web.json</code>): <strong>🌐 Serve</strong> starts PHP's own server on
+                                <a href="{webUrl}" data-open-web-link>{webUrl}</a> (the port is in ⚙), serving <code>{project[webDocroot]}/</code><if cond="{project[webEntry]}"> through <code>{project[webEntry]}</code></if><if cond="{project[webSetup]}">; the first time, its setup commands run<if cond="{project[webLocal]}"> (into <code>.phpxe-web/</code>, which Git ignores)</if></if>.
+                                The desktop app and the website can run at once.</p></if>
                         </if>
                         <if cond="{project[releaseMissingCount]}">
                             <p class="muted">Not set up for releases yet: it has no <code>{project[releaseMissingText]}</code>.
@@ -165,13 +176,20 @@
                     <div class="card-head"><h2>phpxe-desktop.json</h2><a class="button small" href="{project[editUrl]}&amp;f=phpxe-desktop.json">✎ Edit</a></div>
                     <pre class="code">{manifest}</pre>
                 </section>
+                <if cond="{project[web]}">
+                <section class="card">
+                    <div class="card-head"><h2>phpxe-web.json</h2><a class="button small" href="{project[editUrl]}&amp;f=phpxe-web.json">✎ Edit</a></div>
+                    <p class="muted small">The web side: docroot, entry, start, php (version, extensions, ini), env, setup (run once, unless what it makes is there) and build. <code>&#123;project}</code>, <code>&#123;local}</code> (<code>.phpxe-web/</code>), <code>&#123;home}</code> and <code>&#123;port}</code> are filled in.</p>
+                    <pre class="code">{webFile}</pre>
+                </section>
+                </if>
             </section>
         </div>
         <dialog class="options-dialog" data-options-dialog>
             <form method="dialog" data-options-form>
                 <div class="card-head"><h2 data-options-title>Options</h2><button type="button" class="icon-button" data-options-close title="Close">✕</button></div>
                 <div data-run-fields>
-                    <if cond="{project[site]}">
+                    <if cond="{project[serves]}">
                     <label class="field">
                         <span>Port</span>
                         <input type="number" name="runPort" min="1024" max="65535" placeholder="its own">

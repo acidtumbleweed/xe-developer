@@ -231,7 +231,9 @@ function showSigning(s) {
 function preview() {
   const f = oform.elements;
   const quote = (x) => (/^[\w./=:@-]+$/.test(x) ? x : `'${x}'`);
+  const line = (c) => c.map((x, i) => (i < 3 || x.startsWith('-') ? x : quote(x))).join(' ');
   let cmd;
+  let web = null;
   if (optionsFor === 'run' && isSite) {
     cmd = ['php', '-S', `127.0.0.1:${f.runPort.value || optData.port}`, '-t', optData.docroot || '.'];
     if (optData.router) cmd.push(optData.router);
@@ -240,6 +242,11 @@ function preview() {
     if (f.runRuntime.value) cmd.push('--runtime', f.runRuntime.value);
     if (isConsole) cmd.push('--');
     if (f.runArgs.value.trim()) cmd.push(f.runArgs.value.trim());
+    if (optData.web) {
+      // Its web side too (🌐 Serve): PHP's own server on it.
+      web = ['php', ...Object.entries(optData.web.ini || {}).flatMap(([k, v]) => ['-d', `${k}=${v}`]), '-S', `127.0.0.1:${f.runPort.value || optData.port}`, '-t', optData.web.docroot || '.'];
+      if (optData.web.entry) web.push(optData.web.entry);
+    }
   } else {
     const mode = f.mode.value;
     cmd = ['phpxe-desktop', 'build', '.'];
@@ -252,7 +259,7 @@ function preview() {
     const effective = mode || optData.manifest.mode;
     qs('[data-build-runtime]').hidden = effective === 'system' || effective === 'script';
   }
-  qs('[data-command-preview]').textContent = cmd.map((x, i) => (i < 3 || x.startsWith('-') ? x : quote(x))).join(' ');
+  qs('[data-command-preview]').textContent = line(cmd) + (web ? '\n🌐 ' + line(web) : '');
 }
 
 async function openOptions(kind) {

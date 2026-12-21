@@ -25,7 +25,7 @@ final class Assistant
          'description' => 'Reads your apps\' files, writes components and code you apply, starts new apps, runs and builds them, and does Git for you.'],
     ];
     public const READS = ['list_files', 'read_file', 'search_code', 'git_status', 'git_diff', 'git_log', 'list_components', 'check', 'docs', 'github_activity'];
-    public const COMMANDS = ['run_app', 'build_app', 'stop_app', 'check_app', 'open', 'fetch'];
+    public const COMMANDS = ['run_app', 'serve_app', 'build_app', 'stop_app', 'check_app', 'open', 'fetch'];
     public const CHANGES = ['write_file', 'delete_file', 'new_project', 'git_commit', 'git_pull', 'git_push', 'git_branch', 'install_packages', 'add_package', 'clone_repo'];
     /** The libraries in knowledge/ (bin/knowledge.php), and `app` = the app's own README.md / CLAUDE.md. */
     public const DOCS = ['phpxe', 'phpxe-desktop', 'app'];
@@ -115,6 +115,8 @@ final class Assistant
         };
         if (preg_match('/^(?:run|start|launch)(?:\s+(.*))?$/i', $text, $m))
             return $one(['type' => 'run_app', 'project' => $rest($m[1] ?? '')]);
+        if (preg_match('/^serve(?:\s+(.*))?$/i', $text, $m))
+            return $one(['type' => 'serve_app', 'project' => $rest($m[1] ?? '')]);
         if (preg_match('/^build(?:\s+(.*))?$/i', $text, $m))
             return $one(['type' => 'build_app', 'project' => $rest($m[1] ?? '')]);
         if (preg_match('/^(?:stop|quit|close)(?:\s+(.*))?$/i', $text, $m))
@@ -293,6 +295,8 @@ final class Assistant
                 'packages_installed' => $project['installed'],
                 'problem' => $project['problem'] ?: null,
                 'running' => $this->jobs?->Running('run', $current) !== null,
+                'web_side' => ($project['web'] ?? null) !== null ? ($project['web']['problem'] ?? 'yes: serve_app starts PHP\'s server on it (phpxe-web.json)') : null,
+                'serving' => $this->jobs?->Running('serve', $current) !== null,
                 'components' => array_slice(array_map(fn($c) => $c['name'] . ' = ' . $c['path'], Projects::Components($current)), 0, 150),
                 'files' => array_slice($paths, 0, 300),
                 'more_files' => count($paths) > 300 ? count($paths) - 300 : null,
@@ -435,11 +439,17 @@ final class Assistant
                 return $isApp ? $out + ['summary' => "Check $name compiles"] : null;
             case 'run_app':
                 return $isApp ? $out + ['console' => (bool)$project['console'], 'summary' => "Run $name"] : null;
+            case 'serve_app':
+                // A site's Serve is its Run; an app with a web side (phpxe-web.json) has a Serve of its own.
+                if (!empty($project['site']))
+                    return ['type' => 'run_app', 'reason' => $out['reason'], 'project' => $root, 'app' => $name, 'console' => false, 'summary' => "Serve $name"];
+                return $isApp && ($project['web'] ?? null) !== null ? $out + ['summary' => "Serve $name on the web"] : null;
             case 'build_app':
                 return $isApp ? $out + ['summary' => "Build $name"] : null;
             case 'stop_app':
                 $job = $this->jobs?->Running('run', $root);
-                return $out + ['job' => $job['id'] ?? '', 'summary' => "Stop $name"];
+                $serve = $this->jobs?->Running('serve', $root);
+                return $out + ['job' => $job['id'] ?? '', 'serve' => $serve['id'] ?? '', 'summary' => "Stop $name"];
             case 'check_app':
                 return $isApp ? $out + ['summary' => "Check $name"] : null;
             case 'open':
@@ -797,7 +807,9 @@ final class Assistant
             . "their checks, how each workflow's last run went (the Activity page). Use it for questions about CI, builds on "
             . "GitHub, releases in progress or pull requests waiting.\n"
             . "Commands happen as soon as you answer (use them when the person asks for them):\n"
-            . "- run_app, build_app, stop_app, check_app {project}; fetch {project}; open {project, path}: shows the app's page, or "
+            . "- run_app, build_app, stop_app, check_app {project}; serve_app {project}: for an app that is also a website (it has a "
+            . "phpxe-web.json; current_app says web_side) PHP's own server on its web side, shown in a preview window, beside its "
+            . "desktop Run (for a site, the same as run_app); fetch {project}; open {project, path}: shows the app's page, or "
             . "the file in the editor.\n"
             . "Changes are proposals the person applies, one by one or all at once:\n"
             . "- write_file {project, path, content}: the WHOLE new content of the file (a new file, or every line of a changed "

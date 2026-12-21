@@ -191,7 +191,21 @@ function project_view(array $project): array
         'releaseMissing' => $missing = empty($project['site']) && empty($project['source']) ? Projects::ReleaseFilesMissing($project['path']) : [],
         'releaseMissingCount' => count($missing),
         'releaseMissingText' => implode(', ', $missing),
+        // The web side (phpxe-web.json): the same pages as a website, served by 🌐 Serve.
+        'web' => ($project['web'] ?? null) !== null,
+        'webProblem' => (string)($project['web']['problem'] ?? ''),
+        'webDocroot' => (string)($project['web']['docroot'] ?? ''),
+        'webEntry' => (string)($project['web']['entry'] ?? ''),
+        'webSetup' => !empty($project['web']['setup']),
+        'webLocal' => !empty($project['web']['local']),
+        'serves' => !empty($project['site']) || ($project['web'] ?? null) !== null,
     ];
+}
+
+/** Where a project's web side answers (an app with phpxe-web.json), '' for the rest. */
+function web_url(Store $store, array $project): string
+{
+    return ($project['web'] ?? null) !== null ? Projects::WebUrl($project, Projects::SitePort($project['path'], Projects::Options($store, $project['path'])['run'])) : '';
 }
 
 try
@@ -301,6 +315,9 @@ try
             'manifest' => json_encode($project['manifest'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'running' => $running['id'] ?? '',
             'siteUrl' => !empty($project['site']) ? 'http://127.0.0.1:' . Projects::SitePort($project['path'], Projects::Options($store, $project['path'])['run']) . '/' : '',
+            'serving' => ($jobs->Running('serve', $project['path']) ?? [])['id'] ?? '',
+            'webUrl' => web_url($store, $project),
+            'webFile' => ($project['web'] ?? null) !== null ? (string)file_get_contents($project['path'] . '/' . Projects::WEB_FILE) : '',
             'jobs' => $jobs->List($project['path'], 10),
             'desktop' => $desktop,
             'toolInstalled' => $tool->Path() !== null,
@@ -320,6 +337,8 @@ try
             'project' => project_view($project),
             'running' => ($jobs->Running('run', $project['path']) ?? [])['id'] ?? '',
             'siteUrl' => !empty($project['site']) ? 'http://127.0.0.1:' . Projects::SitePort($project['path'], Projects::Options($store, $project['path'])['run']) . '/' : '',
+            'serving' => ($jobs->Running('serve', $project['path']) ?? [])['id'] ?? '',
+            'webUrl' => web_url($store, $project),
             'file' => (string)($_GET['f'] ?? ''),
             'hints' => json_encode([
                 'components' => array_column($components, 'name'),
@@ -461,6 +480,33 @@ try
         json_out(['job' => $jobs->Start('Clone ' . trim((string)$b['repo']) . ' into ' . $project['name'], $steps, ['kind' => 'clone', 'project' => $project['path']], Git::ENV + ['GH_PROMPT_DISABLED' => '1'])]);
     }
 
+    // The web side of an app (phpxe-web.json): PHP's own server on it, as for a site, beside the desktop app's Run;
+    // the first time, its setup commands. Answers url + show like a site's Serve.
+    if ($method === 'POST' && $path === '/api/projects/serve')
+    {
+        $project = project_at($store, body()['p'] ?? null);
+        $root = $project['path'];
+        $web = $project['web'] ?? null;
+        if ($web === null)
+            fail("{$project['name']} has no web side: no " . Projects::WEB_FILE . ' beside its phpxe-desktop.json.');
+        if ($web['problem'] !== null)
+            fail($web['problem']);
+        $runOptions = Projects::Options($store, $root)['run'];
+        $port = Projects::SitePort($root, $runOptions);
+        $url = Projects::WebUrl($project, $port);
+        if ($j = $jobs->Running('serve', $root))
+            json_out(['job' => $j['id'], 'already' => true, 'url' => $url, 'show' => $runOptions['show']]);
+        if (!$project['installed'])
+            fail($project['prepare'] !== null ? "Make its app folder first: Prepare runs {$project['prepare']}." : 'Install its packages first (composer install).');
+        $steps = [
+            ...array_values(array_filter([Projects::PrepareStep($project)])),
+            ...Plugins::BuildSteps($project, Projects::WebBuildCommands($project)),
+            ...Projects::WebSetupSteps($project, $port),
+            ['label' => "php -S 127.0.0.1:$port -t {$web['docroot']}" . ($web['entry'] !== null ? " {$web['entry']}" : '') . " (open $url)", 'argv' => Projects::WebArgv($project, $port), 'cwd' => $project['app']],
+        ];
+        json_out(['job' => $jobs->Start("Serve {$project['name']} (web)", $steps, ['kind' => 'serve', 'project' => $root], Projects::WebEnv($project, $port)), 'url' => $url, 'show' => $runOptions['show']]);
+    }
+
     if ($method === 'POST' && in_array($path, ['/api/projects/run', '/api/projects/build', '/api/projects/install', '/api/projects/update-packages'], true))
     {
         $project = project_at($store, body()['p'] ?? null);
@@ -540,6 +586,18 @@ try
         json_out(['job' => $jobs->Start("{$project['name']}: {$task['label']}", $task['steps'], ['kind' => 'task', 'project' => $project['path']])]);
     }
 
+    // Does PHP's server for this project's site or web side answer yet? A socket on its port, nothing more: the page
+    // asks while Serve starts (a cross-origin fetch can't tell a server that isn't up from one that refuses other origins).
+    if ($method === 'GET' && $path === '/api/projects/up')
+    {
+        $project = project_at($store, $_GET['p'] ?? null);
+        $port = Projects::SitePort($project['path'], Projects::Options($store, $project['path'])['run']);
+        $socket = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.3);
+        if ($socket)
+            fclose($socket);
+        json_out(['up' => (bool)$socket, 'port' => $port]);
+    }
+
     if ($method === 'GET' && $path === '/api/projects/options')
     {
         $project = project_at($store, $_GET['p'] ?? null);
@@ -554,6 +612,7 @@ try
             'port' => Projects::SitePort($project['path']),
             'docroot' => (string)($project['docroot'] ?? ''),
             'router' => (string)($project['router'] ?? ''),
+            'web' => ($project['web'] ?? null) !== null && $project['web']['problem'] === null ? ['docroot' => $project['web']['docroot'], 'entry' => $project['web']['entry'], 'ini' => $project['web']['ini'], 'start' => $project['web']['start']] : null,
             'protect' => (string)($project['manifest']['build']['protect'] ?? 'none'),
             'signing' => Signing::Info() + ['supported' => Signing::Supported($tool->Version()), 'since' => Signing::SINCE],
         ]);

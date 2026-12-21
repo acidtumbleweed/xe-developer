@@ -1,5 +1,5 @@
 <layout title="{project[name]} · Files · xe-developer" script="editor" page="editor-page">
-<div class="ide" data-project="{project[path]}" data-file="{file}" data-hints="{hints}" data-xepress="{project[isXepress]}" data-running="{running}" data-site="{project[site]}" data-site-url="{siteUrl}" data-name="{project[name]}">
+<div class="ide" data-project="{project[path]}" data-file="{file}" data-hints="{hints}" data-xepress="{project[isXepress]}" data-running="{running}" data-site="{project[site]}" data-site-url="{siteUrl}" data-serving="{serving}" data-web-url="{webUrl}" data-name="{project[name]}">
     <header class="ide-bar">
         <a class="button" href="{project[url]}" title="Back to {project[name]}">← {project[name]}</a>
         <div class="ide-title"><strong data-file-name>No file open</strong><span class="muted small" data-file-path></span></div>
@@ -9,6 +9,7 @@
             <else /><button type="button" data-run hidden title="Run it in its own window: it reloads when you save">▶ Run</button></if>
             <button type="button" class="danger" data-stop hidden>■ Stop</button>
             <if cond="{project[site]}"><button type="button" data-preview-site hidden title="Show {siteUrl} in a window of its own">🗔 Preview</button><button type="button" data-open-site hidden title="Open {siteUrl} in your browser">Browser ↗</button></if>
+            <if cond="{project[web]}"><button type="button" data-serve hidden title="Its web side: PHP's own server on {webUrl}">🌐 Serve</button><button type="button" class="danger" data-stop-serve hidden title="Stop PHP's server on {webUrl}">■ Stop web</button><button type="button" data-preview-web hidden title="Show {webUrl} in a window of its own">🗔 Preview</button><button type="button" data-open-web hidden title="Open {webUrl} in your browser">Browser ↗</button></if>
             <button type="button" data-check title="Compile the templates now">Check</button>
         </if>
         <button type="button" class="primary" data-save title="Ctrl+S" disabled>Save</button>

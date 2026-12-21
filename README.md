@@ -87,8 +87,8 @@ Publishing from your own organisation, end to end: xe-market's
 | **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
 | **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app or phpxe site is added to your list); one-click clones of phpxe and phpxe-desktop. An app's Git tab has **Put it on GitHub…**: a new repository on your account from its folder, pushed, with the topic `built-with-phpxe` (how repositories built with phpxe are found: phpxe's update workflow, for one). Publishing apps from your own organisation, end to end: xe-market's [docs/PUBLISHING.md](https://github.com/acidtumbleweed/xe-market/blob/main/docs/PUBLISHING.md) |
 | **Activity** | GitHub across every repository at once (your apps with a GitHub remote, plus any you add by name): workflows **running now**, open **pull requests** with their checks (Merge (squash / merge / rebase, branch deleted) or Close), **recent runs** per repository (Steps = its jobs and steps, Re-run, Re-run failed, Cancel, Log = the failed steps' or the whole log), **Start a workflow** (any with `workflow_dispatch`, with the inputs it declares, on a branch or tag), and **Branches to tidy** (across every repository: a merged pull request's branch, a closed one's, or one with nothing the default branch hasn't got, ticked and deleted together; the default branch, protected branches, open pull requests and branches with work of their own are never offered; a switch per repository, or for all at once, turns on GitHub's own "delete merged branches automatically"). Asks GitHub every 30 s while the page is open (15 s with something running), with ETags so unchanged answers don't count against the rate limit; the header says how many requests GitHub still allows |
-| **An app** | Run ⚙ and Build ⚙ (with saved options), 🚀 Release (opens it in xe-deploy; an app without its release files is offered **Add release files** first), Edit files, Doctor; tabs Overview, Git, Plugins (the marketplace as this app sees it: only the kinds it can take, **In this app** / **Available**, Add / Remove), Manifest |
-| **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines; ▶ Run / Serve and ■ Stop (and a site's Preview / Browser) in its bar |
+| **An app** | Run ⚙ and Build ⚙ (with saved options), 🌐 Serve for an app that is also a website (below), 🚀 Release (opens it in xe-deploy; an app without its release files is offered **Add release files** first), Edit files, Doctor; tabs Overview, Git, Plugins (the marketplace as this app sees it: only the kinds it can take, **In this app** / **Available**, Add / Remove), Manifest |
+| **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines; ▶ Run / Serve and ■ Stop (and a site's, or a web side's, Preview / Browser) in its bar |
 | **Your apps** (sidebar) | Grouped (Apps, Sites, phpxe sources), A–Z, one line each (hover for the folder); groups fold and stay folded; **Find an app…** with more than 8 (Enter opens the first). A bar on the left = Git: green nothing to do, blue only a release, yellow the rest. Each app's Git state as of its last fetch: ✓ up to date, ↓n out of date (to pull), ↑n not pushed, both = diverged, `local` = no remote branch, • = changes not committed (hover for details). ⟳ **Fetch all** asks every remote; ⇣ **Pull all** brings every app up to date, fast-forward only (one with commits of its own is left for its Git tab). One that fails doesn't stop the rest |
 | **Terminal** | Ctrl+` on any page: real shells docked at the bottom, tabs per app, they keep running between pages |
 | **✨ Assistant** | Ctrl+K on any page: type commands (run, build, stop, check, open, pull, push, commit) or ask the AI, through xe-agent (below) |
@@ -162,6 +162,43 @@ main` brings its updates, and `origin` is free for your own) and runs `composer 
 It's xepress as a site for any PHP host; the **xepress site** template makes it a desktop app instead. Edit files compiles on save as in apps. There's no Build or Manifest: a site goes to a web
 server as it is (deploy tools come later). **Also a desktop app?** on its Overview writes a `phpxe-desktop.json` for it
 (its docroot, front controller and build step), and it becomes an app on your list, still working on web servers.
+
+### Apps that are also websites (`phpxe-web.json`)
+
+Some apps are both: the same pages in a window on the desktop and on a web server for a phone's browser, out of one
+folder (xe-vault is the first: a drive vault on the desktop, an account on the server, one shared JavaScript core,
+two thin PHP front controllers). A `phpxe-web.json` beside `phpxe-desktop.json` says how the web side is served, and
+the app's page then has **▶ Run** (the desktop app) and **🌐 Serve** (the web side) side by side; both can run at once.
+Serve compiles the templates, runs the web side's setup commands the first time, and starts PHP's own server on it,
+then shows it as ⚙ **Once it's serving** says (a preview window, your browser, or nothing), like a site's Serve.
+
+```json
+{
+    "docroot": "web/public",
+    "entry": "web/public/index.php",
+    "start": "/",
+    "php": { "version": ">=8.2", "extensions": ["sodium"], "ini": { "memory_limit": "256M" } },
+    "env": { "MYAPP_CONFIG": "{local}/config.php" },
+    "setup": { "run": ["php web/bin/myapp setup --http --data={local}/data"], "makes": "{local}/config.php" },
+    "build": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"]
+}
+```
+
+| Key | What it does |
+|---|---|
+| `docroot` | The folder served as it is (default `public`, the same as the desktop's: then the one front controller tells the two apart with `Desktop::IsDesktop()` and `window.phpxe`). |
+| `entry` | The front controller PHP's server routes every other request to (default `<docroot>/index.php` when it's there; `null` for files only). |
+| `start` | The path opened once it answers (default `/`). |
+| `php.version`, `php.extensions`, `php.ini` | What the web side needs; `ini` settings are passed to PHP's server as `-d`. |
+| `env` | Environment for PHP (upper-case names; never `PHPXE_*`, `PATH` or the loader's). |
+| `setup.run`, `setup.makes` | Commands run in the app folder before the first Serve, unless the file `makes` names is there: a server's config, its data folder. |
+| `build` | Commands run before serving (default: the manifest's `dev.run`, the same build as the desktop's; `[]` for none). |
+
+`{project}` (the app folder), `{local}`, `{home}` and `{port}` are filled in. `{local}` is `.phpxe-web/` in the
+project: this computer's try-out of the web side (a config, data; 0700), made before setup and added to `.gitignore`.
+The file is for the tools: phpxe-desktop never reads it (its manifest refuses keys it doesn't know, which is why
+this is a file of its own), and a desktop build should exclude it along with the web-only code. Deployment to a web
+host isn't in it yet: that's done as the app's own README says.
 
 ### Working on phpxe and phpxe-desktop
 
