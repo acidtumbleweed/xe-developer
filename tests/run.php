@@ -330,6 +330,7 @@ test('apps that are also websites (phpxe-web.json): the web side, its server, it
         'php' => ['version' => '>=8.2', 'extensions' => ['sodium'], 'ini' => ['memory_limit' => '256M']],
         'env' => ['MY_CONFIG' => '{local}/config.php', 'MY_PORT' => '{port}'],
         'setup' => ['run' => ['php bin/setup --data={local}/data', 'touch "{local}/config.php"'], 'makes' => '{local}/config.php'],
+        'commands' => ['Invite code' => 'php bin/admin invite', ' Accounts ' => 'bin/admin accounts --data={local}/data'],
     ]));
     $p = Projects::Inspect($app);
     same('app', $p['kind'], 'still a desktop app');
@@ -343,6 +344,12 @@ test('apps that are also websites (phpxe-web.json): the web side, its server, it
     $env = Projects::WebEnv($p, 9100);
     same(["$app/.phpxe-web/config.php", '9100', '4'], [$env['MY_CONFIG'], $env['MY_PORT'], $env['PHP_CLI_SERVER_WORKERS']]);
     same([['vendor/bin/phpxe', 'build', 'pages', 'build']], Projects::WebBuildCommands($p), 'the build is the app\'s dev.run unless the file says otherwise');
+    // The web side's own commands: by label (trimmed), each a step like a setup command.
+    same(['Invite code' => 'php bin/admin invite', 'Accounts' => 'bin/admin accounts --data={local}/data'], $w['commands']);
+    $step = Projects::WebCommandStep($p, 9100, 'Invite code');
+    same([[Proc::AppPhp()[0], 'bin/admin', 'invite'], 'Invite code: php bin/admin invite', $app], [$step['argv'], $step['label'], $step['cwd']]);
+    same([['bin/admin', 'accounts', "--data=$app/.phpxe-web/data"], 'Accounts: bin/admin accounts --data=.phpxe-web/data'], [Projects::WebCommandStep($p, 9100, 'Accounts')['argv'], Projects::WebCommandStep($p, 9100, 'Accounts')['label']]);
+    throws(fn() => Projects::WebCommandStep($p, 9100, 'Nope'), 'no command "Nope"');
 
     // Setup: steps until what they make is there; the {local} folder made and kept out of Git (one line, once).
     $steps = Projects::WebSetupSteps($p, 9100);
@@ -364,6 +371,11 @@ test('apps that are also websites (phpxe-web.json): the web side, its server, it
         return (string)$p['web']['problem'];
     };
     check(str_contains($problem('{"docroot": "nowhere"}'), "nowhere/ isn't there"));
+    check(str_contains($problem('{"commands": ["php x"]}'), 'object of labelled commands'));
+    check(str_contains($problem('{"commands": {"": "php x"}}'), 'label is a few words'));
+    check(str_contains($problem('{"commands": {"Do": ""}}'), 'command "Do" is text'));
+    check(str_contains($problem('{"commands": {' . implode(',', array_map(fn($i) => "\"c$i\": \"x\"", range(1, 13))) . '}}'), 'at most 12'));
+    same([], Projects::InspectWeb($app)['commands'] ?? null, 'none by default');
     check(str_contains($problem('{"entry": "../x.php"}'), 'inside the app'));
     check(str_contains($problem('{"entry": "/etc/passwd"}'), 'inside the app'));
     check(str_contains($problem('{"setup": {"run": ["x"], "makes": "{home}/../x"}}'), 'inside the app'));

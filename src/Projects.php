@@ -164,7 +164,9 @@ final class Projects
     public const WEB_FILE = 'phpxe-web.json';
     /** `{local}`: the folder in the project for this computer's try-out of the web side (a config, data); kept out of Git. */
     public const WEB_LOCAL = '.phpxe-web';
-    public const WEB_KEYS = ['docroot', 'entry', 'start', 'php', 'env', 'setup', 'build'];
+    public const WEB_KEYS = ['docroot', 'entry', 'start', 'php', 'env', 'setup', 'build', 'commands'];
+    /** The most commands of its own a web side may offer. */
+    public const WEB_COMMANDS_MAX = 12;
     /** Environment names the web side may not set: the launcher's, and the ones that change which programs run. */
     private const WEB_ENV_NEVER = ['PATH', 'HOME', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'PHP_INI_SCAN_DIR', 'PHPRC', 'SHELL', 'USER'];
 
@@ -173,7 +175,7 @@ final class Projects
      * `{home}` and `{port}` in env values, setup commands and `makes` are filled in when it's served (`WebFill`).
      * Anything wrong is `problem` (the page says so and Serve refuses), never an exception: the app still shows.
      * @return array{docroot: string, entry: ?string, start: string, version: string, extensions: list<string>, ini: array<string, string>,
-     *   env: array<string, string>, setup: list<string>, makes: ?string, build: ?list<string>, local: bool, problem: ?string}|null
+     *   env: array<string, string>, setup: list<string>, makes: ?string, build: ?list<string>, commands: array<string, string>, local: bool, problem: ?string}|null
      */
     public static function InspectWeb(string $root): ?array
     {
@@ -181,7 +183,7 @@ final class Projects
         if (!is_file($file))
             return null;
         $out = ['docroot' => 'public', 'entry' => null, 'start' => '/', 'version' => '', 'extensions' => [], 'ini' => [], 'env' => [],
-            'setup' => [], 'makes' => null, 'build' => null, 'local' => false, 'problem' => null];
+            'setup' => [], 'makes' => null, 'build' => null, 'commands' => [], 'local' => false, 'problem' => null];
         try
         {
             $w = json_decode((string)file_get_contents($file), true);
@@ -262,7 +264,21 @@ final class Projects
                 foreach ($w['build'] as $cmd)
                     $out['build'][] = is_string($cmd) && trim($cmd) !== '' && strlen($cmd) <= 500 && Proc::Split($cmd) !== [] ? trim($cmd) : throw new \InvalidArgumentException(self::WEB_FILE . ': build is a list of commands (text, as you\'d type them).');
             }
-            $out['local'] = str_contains(implode("\n", [...$out['env'], ...$out['setup'], (string)$out['makes']]), '{local}');
+            // The web side's own commands: an admin's, by label, as buttons on the app's page.
+            if (array_key_exists('commands', $w))
+            {
+                if (!is_array($w['commands']) || ($w['commands'] !== [] && array_is_list($w['commands'])) || count($w['commands']) > self::WEB_COMMANDS_MAX)
+                    throw new \InvalidArgumentException(self::WEB_FILE . ': commands is an object of labelled commands, {"Invite code": "php web/bin/myapp invite"}, at most ' . self::WEB_COMMANDS_MAX . ' of them.');
+                foreach ($w['commands'] as $label => $cmd)
+                {
+                    if (!is_string($label) || trim($label) === '' || strlen($label) > 40 || preg_match('/[\x00-\x1f]/', $label))
+                        throw new \InvalidArgumentException(self::WEB_FILE . ': a command\'s label is a few words (up to 40 characters).');
+                    if (!is_string($cmd) || trim($cmd) === '' || strlen($cmd) > 500 || Proc::Split($cmd) === [])
+                        throw new \InvalidArgumentException(self::WEB_FILE . ": the command \"$label\" is text, as you'd type it.");
+                    $out['commands'][trim($label)] = trim($cmd);
+                }
+            }
+            $out['local'] = str_contains(implode("\n", [...$out['env'], ...$out['setup'], (string)$out['makes'], ...$out['commands']]), '{local}');
         }
         catch (\InvalidArgumentException $e)
         {
@@ -329,13 +345,27 @@ final class Projects
             return [];
         $steps = [];
         foreach ($w['setup'] as $cmd)
-        {
-            $argv = array_map(fn($a) => strtr($a, $fill), Proc::Split($cmd));
-            if ($argv[0] === 'php')
-                array_splice($argv, 0, 1, Proc::AppPhp());
-            $steps[] = ['label' => 'Set up: ' . strtr($cmd, ['{local}' => self::WEB_LOCAL, '{project}' => '.']), 'argv' => $argv, 'cwd' => $fill['{project}']];
-        }
+            $steps[] = self::WebStep('Set up', $cmd, $fill);
         return $steps;
+    }
+
+    /**
+     * One of the web side's own commands (`commands`, by its label) as a job step: run in the app folder with the words
+     * filled in, like a setup command. Throws for a label the file doesn't have.
+     */
+    public static function WebCommandStep(array $project, int $port, string $label): array
+    {
+        $cmd = $project['web']['commands'][$label] ?? throw new \InvalidArgumentException("The web side has no command \"$label\".");
+        return self::WebStep($label, $cmd, self::WebFill($project, $port));
+    }
+
+    /** A command of the web side as a job step: `php` = the php on PATH, words filled in, run in the app folder, labelled for the console. */
+    private static function WebStep(string $label, string $cmd, array $fill): array
+    {
+        $argv = array_map(fn($a) => strtr($a, $fill), Proc::Split($cmd));
+        if ($argv[0] === 'php')
+            array_splice($argv, 0, 1, Proc::AppPhp());
+        return ['label' => "$label: " . strtr($cmd, ['{local}' => self::WEB_LOCAL, '{project}' => '.']), 'argv' => $argv, 'cwd' => $fill['{project}']];
     }
 
     /** A path of the web side as a full path: inside the app unless it's already full (a filled-in {local} or {home}). */

@@ -86,8 +86,12 @@ xe-vault's `web/README.md` goes through each of these as it did them, including 
     "php": { "version": ">=8.2", "extensions": ["sodium"], "ini": { "memory_limit": "256M" } },
     "env": { "XEVAULT_WEB_CONFIG": "{local}/config.php" },
     "setup": {
-        "run": ["php web/bin/xevault setup --http --data={local}/data"],
+        "run": ["php web/bin/xevault setup --http --signup=open --data={local}/data"],
         "makes": "{local}/config.php"
+    },
+    "commands": {
+        "Invite code": "php web/bin/xevault invite",
+        "Accounts": "php web/bin/xevault accounts"
     }
 }
 ```
@@ -101,6 +105,7 @@ xe-vault's `web/README.md` goes through each of these as it did them, including 
 | `env` | Environment for PHP: upper-case names, never `PHPXE_*` or `PATH`. |
 | `setup` | `run`: commands run in the app folder before the first serve, unless the file `makes` names is there (a server's config, a data folder). |
 | `build` | Commands before serving. Leave it out for the manifest's `dev.run`: the same build as the desktop's. |
+| `commands` | The web side's own commands, by label: what an admin does on the server (an invite code, a setting, a list of accounts). A tool shows them as buttons and runs each in the app folder with the web side's environment, so nobody types that environment by hand. |
 
 `{project}` is the app folder; `{local}` is `.phpxe-web/` inside it, this computer's try-out of the web side (a config, data), made for you and added to `.gitignore`; `{home}` and `{port}` are what they say.
 

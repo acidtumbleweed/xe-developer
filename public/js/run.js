@@ -2,8 +2,9 @@
 // element carries data-project, data-name, data-running (the run job), data-site ("1") and data-site-url, and for an
 // app with a web side (phpxe-web.json) data-serving (the serve job) and data-web-url. Buttons: [data-run], [data-stop]
 // and, for sites, [data-preview-site], [data-open-site] (and a [data-open-site-link]); for the web side [data-serve],
+// [data-web-command] (the web side's own commands: an admin's, run as a job whose output is the console),
 // [data-stop-serve], [data-preview-web], [data-open-web] (and a [data-open-web-link]).
-import { api, get, toast, watchJob, qs } from './ui.js';
+import { api, get, toast, watchJob, qs, qsa } from './ui.js';
 import { runInTerminal } from './terminal.js';
 
 export function wireRun(root) {
@@ -19,6 +20,18 @@ export function wireRun(root) {
     p, name, web: true, route: '/api/projects/serve', running: root.dataset.serving || '', url: root.dataset.webUrl || '',
     runBtn: qs('[data-serve]'), stopBtn: qs('[data-stop-serve]'), previewBtn: qs('[data-preview-web]'), openBtn: qs('[data-open-web]'), openLink: qs('[data-open-web-link]'),
   }) : null;
+  // The web side's own commands (phpxe-web.json `commands`): one job each, in the app folder with the web side's environment.
+  qsa('[data-web-command]').forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const r = await api('/api/projects/web-command', { p, label: btn.dataset.webCommand });
+      await watchJob(r.job);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }));
   return { running: () => app.running(), serving: () => (web ? web.running() : '') };
 }
 

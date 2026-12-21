@@ -198,6 +198,7 @@ function project_view(array $project): array
         'webEntry' => (string)($project['web']['entry'] ?? ''),
         'webSetup' => !empty($project['web']['setup']),
         'webLocal' => !empty($project['web']['local']),
+        'webCommands' => array_map(fn($label, $cmd) => ['label' => $label, 'command' => $cmd], array_keys($project['web']['commands'] ?? []), array_values($project['web']['commands'] ?? [])),
         'serves' => !empty($project['site']) || ($project['web'] ?? null) !== null,
     ];
 }
@@ -505,6 +506,29 @@ try
             ['label' => "php -S 127.0.0.1:$port -t {$web['docroot']}" . ($web['entry'] !== null ? " {$web['entry']}" : '') . " (open $url)", 'argv' => Projects::WebArgv($project, $port), 'cwd' => $project['app']],
         ];
         json_out(['job' => $jobs->Start("Serve {$project['name']} (web)", $steps, ['kind' => 'serve', 'project' => $root], Projects::WebEnv($project, $port)), 'url' => $url, 'show' => $runOptions['show']]);
+    }
+    if ($method === 'POST' && $path === '/api/projects/web-command')
+    {
+        // One of the web side's own commands (an admin's: an invite code, a setting), run as Serve runs things: in the app
+        // folder, with the web side's environment, after its setup if that hasn't happened yet. Its output is the job's log.
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        $root = $project['path'];
+        $web = $project['web'] ?? null;
+        if ($web === null)
+            fail("{$project['name']} has no web side: no " . Projects::WEB_FILE . ' beside its phpxe-desktop.json.');
+        if ($web['problem'] !== null)
+            fail($web['problem']);
+        $label = (string)($b['label'] ?? '');
+        if (!isset($web['commands'][$label]))
+            fail("The web side has no command \"$label\".");
+        if (!$project['installed'])
+            fail($project['prepare'] !== null ? "Make its app folder first: Prepare runs {$project['prepare']}." : 'Install its packages first (composer install).');
+        if ($jobs->Running('web-command', $root))
+            fail('One of its commands is still running: wait for it to finish.');
+        $port = Projects::SitePort($root, Projects::Options($store, $root)['run']);
+        $steps = [...Projects::WebSetupSteps($project, $port), Projects::WebCommandStep($project, $port, $label)];
+        json_out(['job' => $jobs->Start("{$project['name']}: $label", $steps, ['kind' => 'web-command', 'project' => $root], Projects::WebEnv($project, $port))]);
     }
 
     if ($method === 'POST' && in_array($path, ['/api/projects/run', '/api/projects/build', '/api/projects/install', '/api/projects/update-packages'], true))

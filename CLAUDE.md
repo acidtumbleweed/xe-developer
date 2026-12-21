@@ -85,8 +85,10 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
 - **The web side of an app** (`Projects::InspectWeb`, `project['web']`, null without `Projects::WEB_FILE` =
   phpxe-web.json beside phpxe-desktop.json; sites and sources have none): docroot, entry (default docroot/index.php),
   start, php {version, extensions, ini → `-d`}, env (upper-case, never PHPXE_*/PATH/the loader's: `WEB_ENV_NEVER`),
-  setup {run, makes}, build (null = the manifest's dev.run). Anything wrong is `problem`, said on the page, never
-  thrown. Words `{project}` `{local}` `{home}` `{port}` = `WebFill`; `{local}` = `WEB_LOCAL` .phpxe-web/ in the project,
+  setup {run, makes}, build (null = the manifest's dev.run), commands (label → text, ≤ 12: the admin's, as buttons
+  `[data-web-command]` on the project page → POST /api/projects/web-command {p, label} = `WebSetupSteps` (if not yet)
+  + `WebCommandStep`, kind `web-command`, env `WebEnv`, output in the console). Anything wrong is `problem`, said on
+  the page, never thrown. Words `{project}` `{local}` `{home}` `{port}` = `WebFill`; `{local}` = `WEB_LOCAL` .phpxe-web/ in the project,
   made 0700 + a .gitignore line by `WebLocalFolder` (only when the file uses it). Serve = POST /api/projects/serve
   (kind `serve`, so it runs beside the desktop's `run`): PrepareStep + `Plugins::BuildSteps($project,
   WebBuildCommands)` + `WebSetupSteps` (none once `makes` exists) + php -S `WebArgv` with env `WebEnv` (+

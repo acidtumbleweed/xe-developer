@@ -71,7 +71,9 @@
                             <if cond="{project[webProblem]}"><p class="note warn">{project[webProblem]}</p>
                             <else /><p>Also a website (<code>phpxe-web.json</code>): <strong>🌐 Serve</strong> starts PHP's own server on
                                 <a href="{webUrl}" data-open-web-link>{webUrl}</a> (the port is in ⚙), serving <code>{project[webDocroot]}/</code><if cond="{project[webEntry]}"> through <code>{project[webEntry]}</code></if><if cond="{project[webSetup]}">; the first time, its setup commands run<if cond="{project[webLocal]}"> (into <code>.phpxe-web/</code>, which Git ignores)</if></if>.
-                                The desktop app and the website can run at once.</p></if>
+                                The desktop app and the website can run at once.</p>
+                                <if cond="{project[webCommands]}"><p>Its own commands, run in the app folder the way Serve runs things (what they print shows in the console):
+                                    <foreach collection="{project[webCommands]}" as="c"><button type="button" class="link-button" data-web-command="{c[label]}" title="{c[command]}">{c[label]}</button> </foreach></p></if></if>
                         </if>
                         <if cond="{project[releaseMissingCount]}">
                             <p class="muted">Not set up for releases yet: it has no <code>{project[releaseMissingText]}</code>.

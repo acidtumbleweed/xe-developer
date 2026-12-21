@@ -170,7 +170,9 @@ folder (xe-vault is the first: a drive vault on the desktop, an account on the s
 two thin PHP front controllers). A `phpxe-web.json` beside `phpxe-desktop.json` says how the web side is served, and
 the app's page then has **▶ Run** (the desktop app) and **🌐 Serve** (the web side) side by side; both can run at once.
 Serve compiles the templates, runs the web side's setup commands the first time, and starts PHP's own server on it,
-then shows it as ⚙ **Once it's serving** says (a preview window, your browser, or nothing), like a site's Serve.
+then shows it as ⚙ **Once it's serving** says (a preview window, your browser, or nothing), like a site's Serve. The
+web side's own `commands` (an admin's: an invite code, a setting) are buttons on the app's page: each runs in the app
+folder with the web side's environment, the way Serve runs things, and what it prints shows in the console.
 
 ```json
 {
@@ -180,7 +182,8 @@ then shows it as ⚙ **Once it's serving** says (a preview window, your browser,
     "php": { "version": ">=8.2", "extensions": ["sodium"], "ini": { "memory_limit": "256M" } },
     "env": { "MYAPP_CONFIG": "{local}/config.php" },
     "setup": { "run": ["php web/bin/myapp setup --http --data={local}/data"], "makes": "{local}/config.php" },
-    "build": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"]
+    "build": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"],
+    "commands": { "Invite code": "php web/bin/myapp invite", "Accounts": "php web/bin/myapp accounts" }
 }
 ```
 
@@ -193,6 +196,7 @@ then shows it as ⚙ **Once it's serving** says (a preview window, your browser,
 | `env` | Environment for PHP (upper-case names; never `PHPXE_*`, `PATH` or the loader's). |
 | `setup.run`, `setup.makes` | Commands run in the app folder before the first Serve, unless the file `makes` names is there: a server's config, its data folder. |
 | `build` | Commands run before serving (default: the manifest's `dev.run`, the same build as the desktop's; `[]` for none). |
+| `commands` | The web side's own commands, by label (up to 12): buttons on the app's page, run in the app folder with the web side's environment (after its setup, if that hasn't run yet); the output shows in the console. |
 
 `{project}` (the app folder), `{local}`, `{home}` and `{port}` are filled in. `{local}` is `.phpxe-web/` in the
 project: this computer's try-out of the web side (a config, data; 0700), made before setup and added to `.gitignore`.
