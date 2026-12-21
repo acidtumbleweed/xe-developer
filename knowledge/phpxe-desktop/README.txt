@@ -36,7 +36,8 @@ curl -fsSL https://raw.githubusercontent.com/acidtumbleweed/phpxe-desktop/main/i
 `install.sh` (also `bash install.sh` from a copy of the repository) does, in order:
 
 1. **Libraries for app windows**: WebKitGTK 4.1, GTK 3, libxdo, through apt, dnf, pacman or zypper (sudo asks for your
-   password; skipped when they're there).
+   password; skipped when they're there), and the GStreamer plugins video in a window needs (good, bad, libav: VP8/VP9,
+   the H.264/VP9 parsers, H.264/AAC; `phpxe-desktop doctor` says which are missing).
 2. **phpxe-desktop**: `phpxe-desktop-linux-<x86_64|aarch64>` from the latest release, checked against its `.sha256`,
    then `setup` (~/.local/bin). ~/.local/bin is added to the PATH in ~/.profile (and ~/.bashrc, ~/.zshrc) when it
    isn't there.
@@ -82,7 +83,15 @@ dist/notes  =  [ phpxe-desktop launcher ][ zip: app/ + runtime/ (PHP) ][ length 
 - A page that hangs or crashes comes back by itself: the window checks every 5 seconds that the page still answers
   (a trivial script), and when it hasn't for 15 seconds (a video decoder that locked up, a script that never returns),
   or its process crashed or ran out of memory, the page's process is restarted and the same address loaded again.
-  The launcher prints why on its output.
+  The launcher prints why on its output. A process that ends three times within a minute is left stopped instead: the
+  window says what happened, where the details are and which settings to try, with a link to load the page again (a
+  video the computer's decoder can't take would otherwise crash the page again the moment it loads).
+- An installed app's output (those notes, WebKit's and GStreamer's messages, a panic) is kept in
+  `~/.cache/<id>/logs/launcher.log` whenever the app has no terminal (started from the menu, or by another app), turned
+  over past 2 MB; its PHP writes `logs/php.log` beside it. Started from a terminal, the output stays there. When the
+  window process itself crashes (a segmentation fault inside WebKit, a graphics driver or GStreamer), the launcher
+  writes which signal and the stack (each frame's library) there before the process ends, so the log says whose
+  code it was.
 - Every app reads this computer's **settings for app windows** first thing (next section): graphics and video
   workarounds such as WebKit's DMA-BUF renderer, which is off by default where NVIDIA's own driver is loaded (it can
   leave a window black or frozen during video while the page keeps running).
@@ -106,6 +115,17 @@ it when it starts (apps built with phpxe-desktop 0.5.3 or later: each app carrie
 
 Your own environment always wins: a variable already set (a terminal's `WEBKIT_DISABLE_DMABUF_RENDERER=0 my-app`) is
 never changed. The variables are for the window: the app's PHP, and the programs it starts, don't get them.
+
+**Video.** WebKit plays through GStreamer, and the decoders come as plugins the distributions package apart:
+`gstreamer1.0-plugins-good` (VP8/VP9, WebM and MP4 files), `gstreamer1.0-plugins-bad` (the H.264 and VP9 parsers,
+subtitles: "GStreamer element vp9parse not found" on the output means it's missing) and `gstreamer1.0-libav` (H.264,
+AAC); Fedora `gstreamer1-plugins-good gstreamer1-plugins-bad-free` (libav from RPM Fusion), Arch `gst-plugins-good
+gst-plugins-bad gst-libav`, openSUSE `gstreamer-plugins-good gstreamer-plugins-bad` (libav from Packman). `install.sh`
+installs them and `phpxe-desktop doctor` (and `info --json`'s `video`) says which are missing. A window that dies or
+goes blank while a video plays is otherwise the computer's video decoder or graphics driver under WebKit: a page that
+keeps stopping = the page's process, try `hardwareVideo off`; the whole window gone (a segmentation fault) = the
+window process, try `dmabuf off`, then `settings env WEBKIT_GST_DISABLE_GL_SINK 1` (video drawn without GL), then
+`compositing off`. The app's `~/.cache/<id>/logs/launcher.log` says what the process said, and whose code crashed.
 
 ```bash
 phpxe-desktop settings                      # what's set, and what an app would set on this computer
