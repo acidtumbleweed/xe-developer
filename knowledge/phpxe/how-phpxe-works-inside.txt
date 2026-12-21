@@ -40,7 +40,7 @@ An `Assembly` holds the instructions, a **component registry** (the components i
 - `PhpExporter` writes the objects with `var_export` (they restore through `__set_state`, from the `RestoresState` trait).
 - `SerializedExporter` gzips `serialize()`.
 
-`AssemblyLoader` maps a name to a file under the build folder at runtime (so builds can move), memoizes what it loaded, and optionally caches in APCu, keyed by the build folder's modification time.
+`AssemblyLoader` maps a name to a file under the build folder at runtime (so builds can move), memoizes what it loaded, and optionally caches in APCu, keyed by each assembly file's modification time. `AssemblyLoader::InMemory()` is the same class with no folder: it only knows assemblies registered with it (what `Compiler::Loader()` returns), and never reads the disk.
 
 ## 5. Running
 

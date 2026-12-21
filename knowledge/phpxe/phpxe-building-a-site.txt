@@ -8,6 +8,9 @@ The phpxe build command: its options, what it writes, things to know, and buildi
 
 ```bash
 vendor/bin/phpxe build <pages-dir> <out-dir> [--config=phpxe.json] [--format=native|php|pxe] [--bootstrap=file.php]
+vendor/bin/phpxe check <pages-dir> [--config=phpxe.json] [--bootstrap=file.php]
+vendor/bin/phpxe --help
+vendor/bin/phpxe --version
 ```
 
 | Option | Meaning |
@@ -39,7 +42,31 @@ When something is wrong, the build stops at the first error. The command prints 
 phpxe: <if> is never closed (pages/blog/post.html:12:5)
 ```
 
-Pages compiled before the error may already have been written (each one complete), so fix the error and build again before you deploy. Wrong arguments print the usage line and exit with status 2.
+Pages compiled before the error may already have been written (each one complete), so fix the error and build again before you deploy. Wrong arguments print the usage line and exit with status 2 (an option without its value, like `--format native`, too: options are written `--format=native`).
+
+Pages are compiled in a fixed order (by name), so two builds of the same source produce the same output and hit the same error first, whatever order the file system lists them in.
+
+## Checking without building
+
+```bash
+vendor/bin/phpxe check pages
+```
+
+```
+Checked 5 pages and 2 components in 6ms: no errors
+```
+
+`check` compiles every page and every component they use, exactly like `build`, and writes nothing. It's the command for a pull request check or a pre-commit hook: status 0 when everything compiles, 1 with the first error, the same message `build` would print.
+
+## Warnings
+
+A key in `phpxe.json` the compiler doesn't know is a warning, not an error. The build still runs, and the warning names the key, with a suggestion when a known one is close:
+
+```
+phpxe: warning: phpxe.json: unknown key "embedd" in component "card" (did you mean "embed"?)
+```
+
+A plugin's own `phpxe.json` is checked the same way (`phpxe: warning: acme/widgets's phpxe.json: unknown key …`). In PHP, `CompilerConfiguration::Warnings()` returns them. A misspelled option used to do nothing, silently; now it tells you.
 
 ## What it does
 
@@ -55,7 +82,7 @@ Every file is written to a temporary name and renamed into place, so a site that
 ## Things to know
 
 - **Every `.html` file in the pages folder is a page.** Keep partials and components in the component folder, not among the pages.
-- **The build doesn't delete anything.** Rename or remove a page and its old compiled file stays in `build/`. To start clean, delete the build folder first:
+- **The build cleans up after itself, and only after itself.** Each build writes the list of what it produced to `build/.phpxe-build.json`; the next build removes the compiled files of pages and components that are gone from that list and leaves every other file in the folder alone. A build made before this list existed doesn't have one, so clean such a folder once by hand:
 
   ```bash
   rm -rf build && vendor/bin/phpxe build pages build
@@ -103,6 +130,8 @@ use Acidtumbleweed\Phpxe\Compiler\Export\NativeExporter;
 $compiler = new Compiler(CompilerConfiguration::FromFile(__DIR__ . '/phpxe.json'));
 $built = $compiler->Build(__DIR__ . '/pages', __DIR__ . '/build', new NativeExporter());
 // ['404', 'blog/post', 'com/post-card', 'com/site-layout', 'index']
+
+$assemblies = $compiler->CompileAll(__DIR__ . '/pages');   // name → Assembly, nothing written: what `check` does
 ```
 
 Use a new `Compiler` for every build: it remembers the components it has compiled.

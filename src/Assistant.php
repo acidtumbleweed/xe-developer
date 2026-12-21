@@ -799,7 +799,7 @@ final class Assistant
             . "- list_files {project, path (a folder, or \"\" for all)}, read_file {project, path}, search_code {project, query}.\n"
             . "- git_status {project}, git_diff {project, path (\"\" = every change)}, git_log {project}.\n"
             . "- list_components {project}; check {project}: compiles its templates now and gives the errors.\n"
-            . "- docs {name, query, path, project}: name phpxe or phpxe-desktop = their full guides (35 and 28 chapters) and "
+            . "- docs {name, query, path, project}: name phpxe or phpxe-desktop = their full guides (35 and 29 chapters) and "
             . "READMEs: path = a chapter's slug reads it whole, else query = the sections with every word, else (both \"\") the "
             . "list of chapters. name app = the app's own README.md and CLAUDE.md (its conventions: read them before changing an "
             . "app that has them).\n"

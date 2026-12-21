@@ -77,7 +77,7 @@ const { chromium } = require('playwright');
 ```
 
 - **PHPUnit** for the classes in `src/`, as for any PHP project.
-- **A way to the web**: the same app can be deployed to a server later, desktop parts hidden.
+- **A way to the web**: the same app can be deployed to a server later, desktop parts hidden. When the web side becomes a product of its own, with accounts and a server that mustn't be trusted, read [An app that's also a website](chapter desktop-also-a-website).
 
 ## What's different in the app
 

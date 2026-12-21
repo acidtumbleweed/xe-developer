@@ -35,7 +35,7 @@ $assembly = $compiler->Compile('<card title="Hi">Body</card>', 'test.html');
 echo $assembly->CreateContext($compiler->Loader())->Render();
 ```
 
-Components are compiled when a template first uses them, once per `Compiler`. A component that isn't embedded is looked up by the runtime when the page runs, so the context needs a **loader** that knows it. `$compiler->Loader()` returns an `AssemblyLoader` with every component compiled so far registered under `com/<name>`. Forget it, and rendering stops:
+Components are compiled when a template first uses them, once per `Compiler`. A component that isn't embedded is looked up by the runtime when the page runs, so the context needs a **loader** that knows it. `$compiler->Loader()` returns an in-memory `AssemblyLoader` with every component compiled so far registered under `com/<name>`. It has no build folder: it never reads a file or includes a `runtime.php`, so compiling in memory touches nothing on disk (older versions pointed it at the system's temp folder; they don't any more). Forget it, and rendering stops:
 
 ```
 Component 'card' is not embedded and no AssemblyLoader was provided to load it.

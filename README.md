@@ -114,7 +114,7 @@ Publishing from your own organisation, end to end: xe-market's
   After a template change the app is compiled; if it fails, **Ask to fix it** sends the errors back.
 - **It knows phpxe and phpxe-desktop**: every request carries `knowledge/foundation.txt` (how these apps are made and
   what good choices look like in them) and both READMEs, and its `docs` look-up searches both full guides (phpxe's 35
-  chapters, phpxe-desktop's 28) and the app's own README.md/CLAUDE.md. xe-agent caches those instructions, so after
+  chapters, phpxe-desktop's 29) and the app's own README.md/CLAUDE.md. xe-agent caches those instructions, so after
   the first question they cost a tenth. `php bin/knowledge.php` refreshes `knowledge/` from phpxe and phpxe-desktop
   checkouts beside this one.
 

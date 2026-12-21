@@ -30,7 +30,9 @@ Values built from several parts (`title="Open {name}'s page"`) are escaped piece
 
 Escaping makes a value safe **as HTML**. It doesn't make every value safe in every place:
 
-- **URLs**: `href="{url}"` is escaped, but if `url` is `javascript:alert(1)`, it's still a working `javascript:` link. Check or build URLs in PHP when they come from people.
+- **URLs are checked, not just escaped.** In `href`, `src`, `action`, `formaction`, `poster`, `cite`, `ping`, `xlink:href` and the like, a value that comes (even partly) from a variable must be a relative URL, use `http`, `https`, `mailto`, `tel`, `sms` or `ftp`, or be a `data:` image (not SVG), audio or video. Anything else (`javascript:`, `vbscript:`, `data:text/html`, however it's spelled or encoded) is written as `about:invalid#unsafe-url`, so `href="{url}"` with `url` = `javascript:alert(1)` is a dead link, not a script. The check follows the attribute: `<a {attr}="{url}">` with `attr` set to `href` is checked the same way when the page runs. A URL written entirely in the template isn't checked. An app that links to its own scheme adds it once at start-up: `Runtime::$urlSchemes[] = 'notes';`.
+- **`srcdoc`** can't take a variable at all: its value is a whole HTML document, which escaping can't make safe (an escaped `<script>` becomes a script again inside the frame). The compiler refuses it; give the frame a page of its own and point `src` at it.
+- **Event handlers and `style`**: `onclick="{x}"` is escaped, but the value is still JavaScript, and `style="{x}"` is still CSS. Never fill them from people's text.
 - **Inside `<script>` and `<style>`**: braces there are never variables, so values can't be printed into scripts. Pass data to JavaScript through `data-` attributes instead (they're escaped) and read them with `element.dataset`:
 
 ```html

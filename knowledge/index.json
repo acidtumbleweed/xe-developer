@@ -1,6 +1,6 @@
 {
     "phpxe": {
-        "commit": "400276ae0d7d",
+        "commit": "8efff3b3cc1f",
         "chapters": [
             {
                 "slug": "what-is-phpxe",
@@ -215,7 +215,7 @@
         ]
     },
     "phpxe-desktop": {
-        "commit": "d0b33ca2766c",
+        "commit": "26c993d95aaa",
         "chapters": [
             {
                 "slug": "what-is-phpxe-desktop",
@@ -294,6 +294,12 @@
                 "title": "The same app in a browser",
                 "part": "Writing the app",
                 "about": "Why it's worth keeping, how IsDesktop() and window.phpxe make it easy, and testing pages with php -S and your usual tools."
+            },
+            {
+                "slug": "desktop-also-a-website",
+                "title": "An app that's also a website",
+                "part": "Writing the app",
+                "about": "One folder, two front doors: the window on the desktop and a web server for a phone's browser, with one shared core. What stays one, what each side gets, the web side's own security, and phpxe-web.json so the tools know."
             },
             {
                 "slug": "desktop-php-api",

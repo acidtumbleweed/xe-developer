@@ -1,0 +1,135 @@
+# An app that's also a website
+
+One folder, two front doors: the window on the desktop and a web server for a phone's browser, with one shared core. What stays one, what each side gets, the web side's own security, and phpxe-web.json so the tools know.
+
+The last chapter kept your app runnable in a browser on your own computer. Some apps want more than that: the same thing, for the same people, *from a server*, so a phone's browser can open it on the train while the desktop app stays what it is at home. That's a second product out of the same folder, and this chapter is about making it without writing the app twice.
+
+The worked example is xe-vault, a password manager: on the desktop a vault on a removable drive, on the web an account on a server, one window for both.
+
+## What stays one
+
+Most of the app, if you draw the line in the right place:
+
+- **The pages and components** (`pages/`, `components/`), compiled once by `phpxe build`. A component holds the window; a page per side wraps it.
+- **The page's JavaScript**: the app's rules, and the state as the page uses it. When the web side must not trust its server with anything (below), this is the only place the rules can live and still be shared.
+- **`public/`**: the styles, the scripts, the icon. The web's front controller serves them from the same folder.
+- **Shared PHP** in `src/`: whatever both front controllers do the same way.
+
+The rule that keeps it one: **the core knows nothing of a side.** No `window.phpxe` and no `Desktop::` call in a shared module, and no sentence in shared code that says "the drive" or "the server": the core asks a function for the word.
+
+## What each side gets
+
+Thin things, one per side:
+
+```
+pages/index.html            the desktop's page (the drives, then <vault-app />)
+pages/web.html              the web's page (sign in, then <vault-app />)
+components/vault-app.html   the one window
+public/js/app.js            the window once it's open (shared)
+public/js/store.js          the state as the page uses it (shared; store.backend is set by the entry module)
+public/js/backend.js        the calls to PHP on this computer
+public/js/backend-web.js    the calls to the server: the same functions
+public/js/vault.js          the desktop's entry module
+public/js/web.js            the web's entry module
+public/index.php            the desktop's front controller (docroot public/)
+web/public/index.php        the web's front controller (docroot web/public/)
+web/src/                    accounts, sessions, limits: the web's own PHP
+src/                        what both front controllers share
+```
+
+- **A page per side** around the shared component. The desktop's starts with what the desktop has (drives, files); the web's with a sign-in card.
+- **An entry module per side**: it wires the lock screen, picks the backend, and hands over to the shared window.
+- **A backend module per side, with the same functions.** `backend.js` talks to PHP on this computer, `backend-web.js` to the server; the store calls whichever it was given. An argument one side doesn't need (the drive) is simply ignored by the other.
+- **A front controller per side**, each with its own docroot. They share `src/`; the web's has `web/src/` for what only a server needs.
+
+> **Tip:** Elements that belong to one side carry an attribute (`data-drive-only`, `data-web-only`) and the entry module shows or hides them once, on the way in.
+
+## One front controller or two?
+
+[The same app in a browser](chapter desktop-browser-too) used one front controller and `Desktop::IsDesktop()` to tell the sides apart. That's right while the web side is *the same app, in a browser*. It stops being right when the web side has a different trust model:
+
+| | The desktop app | The web side |
+|---|---|---|
+| Who's on the other end | The one person at this computer, in the app's own window | Anyone on the internet, until they sign in |
+| What keeps strangers out | phpxe-desktop's router: a token per run, only the app's windows | You: accounts, sessions, limits, headers |
+| What PHP may touch | The whole computer, as the person | One account's folder, and nothing else |
+| Where data lives | `~/.local/share/<id>`, a drive, wherever the person says | A data folder outside the web root |
+| Configuration | The manifest and the person's settings | A config file on the server, never committed |
+
+When the right-hand column is yours to write, give it a front controller of its own: the desktop's stays small, and the web's can be strict without an `if` in every route. The switches stay for the shared parts: `window.phpxe` on the page, `Desktop::IsDesktop()` in shared PHP.
+
+## The web side's own security
+
+The desktop never needed this: the router answers only the app's own windows. On the web it's the app's job, and it's the same list every time:
+
+- **A sign-in** of some kind, and a **session cookie** that's `HttpOnly`, `Secure` and `SameSite=Strict`, with an idle limit and an absolute one.
+- **Every POST** checks a header only your page sends, and `Sec-Fetch-Site` or `Origin` from your own site, so another site can't make the browser post for it.
+- **Counters** that slow down guessing: per name and per address, with waits that grow after a few misses.
+- **Headers**: a Content Security Policy that names only your own files (`default-src 'none'; script-src 'self'; …`), `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and HSTS once it's on HTTPS.
+- **Nothing in the web root** but the front controller and a `.htaccess` that sends every path to it; **data and config outside it**, the config never committed.
+- **Nothing secret in logs**: never a request's body.
+- **Quotas** per account, checked before a write.
+
+> **Note:** If the app's promise is that the server can't read what it keeps (a password manager, a diary), the page does the cryptography and PHP only moves sealed bytes. Be honest about the limit: the server still serves the page's JavaScript, so this holds against someone who reads the disk, not against someone who can change the code served.
+
+xe-vault's `web/README.md` goes through each of these as it did them, including the steps on a shared PHP host.
+
+## Declaring the web side: `phpxe-web.json`
+
+`phpxe-desktop.json` describes the desktop app. A file beside it, **`phpxe-web.json`**, describes the web side, for the tools that work on the folder:
+
+```json
+{
+    "docroot": "web/public",
+    "entry": "web/public/index.php",
+    "start": "/",
+    "php": { "version": ">=8.2", "extensions": ["sodium"], "ini": { "memory_limit": "256M" } },
+    "env": { "XEVAULT_WEB_CONFIG": "{local}/config.php" },
+    "setup": {
+        "run": ["php web/bin/xevault setup --http --data={local}/data"],
+        "makes": "{local}/config.php"
+    }
+}
+```
+
+| Key | What it says |
+|---|---|
+| `docroot` | The folder served as it is (default `public`, the same as the desktop's: an app with one front controller). |
+| `entry` | The front controller PHP's server routes every other request to (default `<docroot>/index.php` when it's there). |
+| `start` | The path to open once it answers (default `/`). |
+| `php` | `version`, `extensions` and `ini` settings, as in the manifest; `ini` goes to PHP's server as `-d`. |
+| `env` | Environment for PHP: upper-case names, never `PHPXE_*` or `PATH`. |
+| `setup` | `run`: commands run in the app folder before the first serve, unless the file `makes` names is there (a server's config, a data folder). |
+| `build` | Commands before serving. Leave it out for the manifest's `dev.run`: the same build as the desktop's. |
+
+`{project}` is the app folder; `{local}` is `.phpxe-web/` inside it, this computer's try-out of the web side (a config, data), made for you and added to `.gitignore`; `{home}` and `{port}` are what they say.
+
+With the file there, **xe-developer** shows **▶ Run** (the desktop app) and **🌐 Serve** (the web side) side by side on the app's page. Serve builds, runs the setup once, starts PHP's own server on the web side with that environment, and shows it in a preview window or your browser. Both can run at once.
+
+> **Note:** Why a file of its own and not a `web` key in the manifest? phpxe-desktop's manifest refuses keys it doesn't know, so a new key there would make every installed launcher older than the one that learned it refuse the app. The web side is the tools' business: the launcher never reads this file.
+
+## Building and shipping both
+
+Two products, two ways out of the folder:
+
+- **The desktop app** is `phpxe-desktop build`, as always. Leave the web side out of the file: `"exclude": ["web/", "phpxe-web.json", …]` in the manifest's `build` ([Building the single file](chapter desktop-building)).
+- **The web side** ships the way phpxe sites do: the repository on the host, `composer install --no-dev`, `composer build`, the config made outside the web root, the host's web root pointing at the web front controller. It isn't in the release file: a release is a tag for the desktop, and the host pulls.
+
+One version number for both, in the manifest.
+
+## Trying both on your computer
+
+```bash
+phpxe-desktop run .                                          # the desktop app, reloading as you save
+php -S 127.0.0.1:8200 -t web/public web/public/index.php     # the web side (or 🌐 Serve in xe-developer)
+```
+
+Here the web's front controller *is* the router script, because it serves the page's files from `public/` itself, as it must on the host, where `web/public/` is the web root and `public/` isn't reachable. [The same app in a browser](chapter desktop-browser-too) explained why a desktop front controller usually isn't passed that way.
+
+Tests drive both sides through the browser: the same Playwright script, two addresses. The shared rules get unit tests once.
+
+## Which apps can be both
+
+Only an app whose PHP is a *store or a service*: it keeps files, answers questions, moves bytes. An app whose PHP is the computer's hands (it opens folders, watches drives, talks to other apps over the local API, puts widgets on the desktop) has no web meaning: keep it a desktop app, with the browser run of the last chapter for your tests.
+
+Start with the desktop app. When the web side comes, the work is moving rules out of PHP and into the shared core, not writing a second app.

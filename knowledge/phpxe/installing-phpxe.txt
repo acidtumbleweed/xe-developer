@@ -11,7 +11,7 @@ php -v
 composer --version
 ```
 
-`php -v` must say 8.2 or later. On Ubuntu 24.04 and Debian 12 the system PHP is new enough (8.3 and 8.2). Ubuntu 22.04 ships 8.1, which is too old: install a newer PHP from the `ondrej/php` PPA first.
+`php -v` must say 8.2 or later. On Ubuntu 24.04 and Debian 12 the system PHP is new enough (8.3 and 8.2). Ubuntu 22.04 ships 8.1, which is too old: install a newer PHP from the `ondrej/php` PPA first. On macOS, Homebrew's `php` is current. On Windows, the builds from windows.php.net or Herd work; phpxe is pure PHP and its test suite runs on Windows in CI, and templates saved with a byte order mark (which some Windows editors add) compile the same as any other.
 
 ## Add phpxe to a project
 

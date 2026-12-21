@@ -9,7 +9,8 @@ Linux first (Ubuntu 22.04+ and anything with WebKitGTK 4.1). Windows and macOS c
 
 **Install** (everything, from nothing: the libraries for app windows, the `phpxe-desktop` command on your PATH, and
 [xe-market](https://github.com/acidtumbleweed/xe-market) to install apps with, and
-[xe-control](https://github.com/acidtumbleweed/xe-control), the control panel for updates, app-window settings and PHP):
+[xe-control](https://github.com/acidtumbleweed/xe-control), the control panel for updates, app-window settings and PHP, and
+xe-widget, the board for apps' widgets):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/acidtumbleweed/phpxe-desktop/main/install.sh | bash
@@ -39,15 +40,17 @@ curl -fsSL https://raw.githubusercontent.com/acidtumbleweed/phpxe-desktop/main/i
 2. **phpxe-desktop**: `phpxe-desktop-linux-<x86_64|aarch64>` from the latest release, checked against its `.sha256`,
    then `setup` (~/.local/bin). ~/.local/bin is added to the PATH in ~/.profile (and ~/.bashrc, ~/.zshrc) when it
    isn't there.
-3. **xe-market** and **xe-control**: their latest releases, checked against their publisher's keys (`market_keys` in
-   the script, also pinned in xe-market's settings so it trusts their updates), then `--install`ed. Both come with
-   phpxe-desktop: xe-market updates them and won't uninstall them.
+3. **xe-market**, **xe-control** and **xe-widget**: their latest releases, checked against their publisher's keys
+   (`market_keys` in the script, also pinned in xe-market's settings so it trusts their updates), then `--install`ed.
+   They come with phpxe-desktop: xe-market updates them and won't uninstall them. xe-widget (the board apps put
+   widgets on) doesn't start with the computer unless you turn that on in its Settings. An app without a release yet
+   is skipped.
 4. With `--dev` (or yes when it asks): build tools and the -dev libraries, PHP with the extensions apps use, Composer
    (~/.local/bin, its installer checked) and Rust (rustup, just for you).
 
-Options: `--dev`/`--no-dev`, `--no-market` (no xe-market or xe-control), `--no-control`, `--no-deps` (say what's missing instead of installing packages),
+Options: `--dev`/`--no-dev`, `--no-market` (no xe-market, xe-control or xe-widget), `--no-control`, `--no-widget`, `--no-deps` (say what's missing instead of installing packages),
 `--version v0.5.0`, `--system` (the command for everyone, /usr/local/bin), `--yes` (no questions). Running it again
-updates phpxe-desktop, xe-market and xe-control. A downloaded `phpxe-desktop` file run with no command offers `setup` too.
+updates phpxe-desktop, xe-market, xe-control and xe-widget. A downloaded `phpxe-desktop` file run with no command offers `setup` too.
 
 | Command | |
 |---|---|
@@ -64,7 +67,8 @@ dist/notes  =  [ phpxe-desktop launcher ][ zip: app/ + runtime/ (PHP) ][ length 
 - The **launcher** (Rust, about 3 MB) is the same program as the `phpxe-desktop` tool. With an app appended it *is*
   that app.
 - On start it unpacks the zip once into `~/.cache/<id>/versions/<hash>/` (a new version gets a new folder; old ones go
-  when nothing uses them), starts **PHP's built-in server** on `127.0.0.1`, and opens a **native window with the OS
+  when nothing uses them). A bundled PHP is unpacked apart, once for every app built with the same one, into
+  `~/.cache/phpxe-desktop/runtimes/<id>/`: ten apps on the same PHP keep one ~80 MB copy, not ten. It starts **PHP's built-in server** on `127.0.0.1`, and opens a **native window with the OS
   webview** (WebKitGTK on Linux; WebView2 and WKWebView later) on the app's start page.
 - Only the app's own windows get answers. The first page carries a token for this run, which becomes a cookie, and
   every other request without it gets a 403. The Host header must be the address itself.
@@ -108,7 +112,10 @@ phpxe-desktop settings                      # what's set, and what an app would 
 phpxe-desktop settings set dmabuf off       # dmabuf | compositing | hardwareVideo: auto | on | off; backend: auto | x11 | wayland
 phpxe-desktop settings env GST_DEBUG 2      # one of your own (no value = remove it)
 phpxe-desktop settings reset
-phpxe-desktop info --json                   # version, settings and PHP runtimes in one answer (what xe-control reads)
+phpxe-desktop info --json                   # version, settings, PHP runtimes and installed apps' needs (what xe-control reads)
+phpxe-desktop cache com.example.notes       # what an app keeps in ~/.cache/<id>, part by part (--json for programs)
+phpxe-desktop cache com.example.notes --clear web,logs   # clear parts (not while the app runs)
+phpxe-desktop stop com.example.notes        # end a running app: asked to quit, then ended (--force kills; --json for programs)
 ```
 
 ## An app
@@ -148,28 +155,44 @@ An app is a folder with a `phpxe-desktop.json`:
 | `php.ini` | php.ini settings, passed as `-d`. |
 | `php.workers` | How many requests PHP answers at once (default 4). |
 | `php.port` | A fixed port (default: one derived from the id, the same every run while it's free, so the window's localStorage stays). |
-| `window.*` | `title` (default: the page's `<title>`), `width`, `height`, `minWidth`, `minHeight`, `resizable`, `fullscreen`, `maximized`, `decorations`, `icon` (PNG or SVG), `background` (`#rrggbb` while loading), `contextMenu` (the browser's right-click menu; text fields always keep theirs), `thirdPartyCookies` (let other sites' frames inside the app keep cookies; WebKitGTK refuses them by default, and some embedded players need them to play). |
+| `requires` | What else it needs, by version range: `phpxe-desktop` (the installed command, for apps that run it) and other apps by id, e.g. `{"phpxe-desktop": ">=0.5.6", "com.acidtumbleweed.xeagent": "^0.2"}`. See [What an app needs](#what-an-app-needs). |
+| `window.*` | `title` (default: the page's `<title>`), `width`, `height`, `minWidth`, `minHeight`, `resizable`, `fullscreen`, `maximized`, `decorations`, `icon` (PNG or SVG), `background` (`#rrggbb` while loading), `contextMenu` (the browser's right-click menu; text fields always keep theirs), `thirdPartyCookies` (let other sites' frames inside the app keep cookies; WebKitGTK refuses them by default, and some embedded players need them to play), `backend` (`x11` or `wayland`: the display the app's windows prefer, falling back to the other; `x11` for apps that place their own windows, such as desktop widgets, which Wayland doesn't allow). |
 | `env` | Environment for PHP. Values may use `{data}`, `{cache}`, `{app}`, `{home}`, `{downloads}`, `{version}` and `{hash}` (the package's hash; empty while developing). |
 | `mounts` | URL prefixes served from folders outside the app, such as `{"/uploads": "{data}/uploads"}`. Only files inside them are served; HTML/SVG/XML from them can't run scripts (sandboxed). |
 | `folders` | Folders to create before the app starts. |
 | `singleInstance` | A second start goes to the running app (default `true`). |
-| `background.*` | `tray` (an icon in the tray with Open and Quit; closing the last window leaves it running there), `keepRunning` (default: `tray`; without a tray, closing minimises instead), `autostart` (start at login without a window, from the install on; the person can switch it off). See [Background apps](#background-apps). |
+| `background.*` | `tray` (an icon in the tray with Open and Quit; closing the last window leaves it running there), `keepRunning` (default: `tray`; without a tray, closing minimises instead), `autostart` (start at login without a window, from the install on; the person can switch it off), `onStart` (a path of the app, such as `/start`, that the launcher GETs once the server is up, with or without a window: for work that has to happen at every start, like opening desktop widgets), `timer` (`{"path": "/tick", "minutes": 30}`: a path the launcher GETs every 1 to 1440 minutes for as long as the app runs, window or not: checking for updates, a sync; needs phpxe-desktop 0.5.24 or newer). See [Background apps](#background-apps). |
 | `localApi` | URL prefixes other programs of the same OS user may call, such as `["/v1/"]`. See [A local API](#a-local-api). |
-| `build.mode` | `bundled` (PHP inside the file) or `system` (this computer's PHP, from the runtime config); console apps also `script` (one PHP file). |
+| `offers` | What the app offers other apps, by their id: `{"com.acidtumbleweed.xewidget": {"widgets": [...]}}`. Copied as it is into installed.json when it's installed, so those apps can see it without starting this one (each reads its own entry; up to 64 KB). |
+| `cache` | What the app keeps in its cache folder (`{cache}`), so people can choose what to clear (`phpxe-desktop cache`, xe-control's Clean up): `[{"path": "thumbs", "label": "Thumbnails", "about": "Made again when you open a folder", "keep": false}]`. `path` is inside the cache folder (not `versions`, `run`, `logs` or `webview`: phpxe-desktop names those itself), `label` up to 60 characters, `about` up to 300, `keep: true` = better kept (clearing costs people something). Up to 20; copied into installed.json. An app with `cache` needs phpxe-desktop 0.5.23 or newer to install. |
+| `build.mode` | `bundled` (PHP inside the file), `fetched` (no PHP inside: the newest on the computer that fits, else the runtime it was built with, downloaded once; window apps) or `system` (this computer's PHP, from the runtime config); console apps also `script` (one PHP file). |
 | `build.runtime` | The PHP to bundle: a runtime name, a folder, a `.tar.gz`, or a php binary. By default, the newest stored runtime that fits. |
 | `build.before` | Commands run in the app folder before packaging. |
 | `build.protect` | How the code is carried: `none` (default), `strip` or `pack`. See [Protecting the code](#protecting-the-code). |
 | `build.exclude` | Left out of the package, gitignore-style: `tests/` is a folder anywhere, `*.md` a name anywhere, `docs/*.pdf` or `storage/**` a path from the root. `.git/`, `dist/`, `node_modules/` are always left out. |
 | `dev.watch`, `dev.run`, `dev.ignore` | For `run`: what to watch (default: everything except `vendor/`, `build/`, `storage/` and the like), commands to run on a change, and what not to watch. |
-| `install.*` | `prompt` (offer to install on the first run), `command` (the name in `~/.local/bin`), `categories`, `mimeTypes` (types it opens), `types` (its own types), `openUrl` (where a file it's asked to open goes: `{path}` is the file, URL-encoded), `afterInstall` and `beforeUninstall` (PHP scripts in the app, run with its environment and `PHPXE_HOOK`). |
+| `install.*` | `prompt` (offer to install on the first run), `command` (the name in `~/.local/bin`), `categories`, `mimeTypes` (types it opens), `types` (its own types), `openUrl` (where a file it's asked to open goes: `{path}` is the file, URL-encoded; a running app shows it in its window, more than one at once in new ones), `afterInstall` and `beforeUninstall` (PHP scripts in the app, run with its environment and `PHPXE_HOOK`). |
 
 ## Building
 
 ```bash
-phpxe-desktop build [folder] [--mode bundled|system] [--runtime <php>] [-o <file>] [--skip-before]
+phpxe-desktop build [folder] [--mode bundled|fetched|system] [--runtime <php>] [-o <file>] [--skip-before]
                      [--protect none|strip|pack] [--sign [<key file>|env]]
 phpxe-desktop inspect dist/notes
 ```
+
+### Launcher fixes reach built apps
+
+A built file carries the launcher it was built with. When it starts, it asks the installed `phpxe-desktop` command
+(`~/.local/bin`, then `/usr/local/bin`) what it is, and when that one is **newer and compatible** (`^` the file's
+launcher version: the same minor while 0.x, the same major from 1.0) it runs the app through it instead, so launcher
+fixes reach every installed app with `phpxe-desktop update`, without a new release of each app. The app, its PHP and
+its data are the same either way; only the launcher changes.
+
+It never hands over to a command someone else could have changed (it must belong to you or root and not be writable
+by group or others), never to a console launcher, and never twice. `PHPXE_NO_HANDOVER=1` keeps the file's own
+launcher. Console apps always use their own. A command older than this feature doesn't answer, so nothing changes
+with it.
 
 ### Bundled: PHP inside the file (the usual choice)
 
@@ -177,19 +200,40 @@ The file runs on any computer, whatever PHP it has or doesn't have. The PHP it c
 
 ```bash
 phpxe-desktop runtime pack /usr/bin/php8.3      # from an installed PHP: its extensions and libraries
-phpxe-desktop runtime fetch 8.3                 # a static PHP built by this project (the "runtimes" release)
+phpxe-desktop runtime fetch 8.4                 # the newest static PHP 8.4 of the runtimes index
 phpxe-desktop runtime import php-8.3-static-linux-x86_64.tar.gz      # … or one you built
 phpxe-desktop runtime list
 ```
 
-- **Static runtimes** are one self-contained binary with the extensions compiled in, built by this repository's
-  *Static PHP* workflow with [static-php-cli](https://github.com/crazywhalecc/static-php-cli). They run on every Linux
+- **Static runtimes** are one self-contained binary with the extensions compiled in, built with
+  [static-php-cli](https://github.com/crazywhalecc/static-php-cli) by the public
+  [phpxe-runtimes](https://github.com/acidtumbleweed/phpxe-runtimes) repository, which publishes each new PHP
+  release on its own (its `index.json` lists them; a published runtime is never replaced). They run on every Linux
   and are the right choice for apps you hand out.
 - **Packed runtimes** are made from a PHP installed here. `runtime pack` copies the binary, the extensions its ini
   files load (in order), and every shared library they need except glibc's. They run on this distribution and newer
   ones, which is quick for your own machines and for testing.
 
 A build checks that the runtime fits the app's `php.version` and `php.extensions` before it writes anything.
+
+### Fetched: PHP shared between apps, downloaded only when needed
+
+The file carries no PHP (a few MB instead of ~30–80), only a **pin**: the runtime of the
+[runtimes index](https://github.com/acidtumbleweed/phpxe-runtimes) it was built and tested with (`fetch.json`: its
+name, PHP version, extensions, URL and sha256). When it starts it uses the **newest PHP on the computer that fits**
+`php.version` and `php.extensions`: one another app brought (bundled ones are shared too), one downloaded for another
+fetched app, or one of yours in `runtime list`. Only when none fits does it download its pinned runtime, once, checked
+against the sha256, into the shared `~/.cache/phpxe-desktop/runtimes/`, where every app that fits it finds it.
+
+```bash
+phpxe-desktop build --mode fetched                          # the newest runtime in the index that fits the app
+phpxe-desktop build --mode fetched --runtime php-8.4.28-b1  # … or that one
+dist/notes --prefetch                                       # get its PHP ready now (stores do this after a download)
+```
+
+The build downloads the pinned runtime too (to check it and to protect the code with it). `PHPXE_RUNTIMES_INDEX` points
+at another index (a URL or a file). Uninstalling never downloads. `inspect` shows the pin; `info --json` shows `mode:
+fetched` with the PHP it would use now.
 
 ### System: this computer's PHP
 
@@ -312,13 +356,60 @@ A built file installs itself, so there's nothing else to make:
 ./notes --install            # for you: ~/.local/share/phpxe-desktop/apps/<id>/, ~/.local/bin/<command>,
                              # a menu entry, its icon, its file types
 sudo ./notes --install --system   # for everyone: /opt/phpxe-desktop/<id>/, /usr/local/{bin,share}
-./notes --uninstall          # removes exactly what the install added (its data stays)
+./notes --uninstall          # removes exactly what the install added + the copies it ran from (its data stays)
 ./notes --uninstall --purge  # … and its data and cache
 ./notes --where              # where it keeps things
 ./notes --background         # start as at login (background apps: in the tray)
+./notes --page='/#/note/42'  # open at a page of the app (a running copy's window goes there)
+./notes --profile=work       # a separate instance called "work": its own windows, web storage and settings
 ```
 
 With `install.prompt` the first run offers to install it (once). Installing again, from a newer file, updates it.
+
+`--page` (or `--phpxe-page`) is how another program opens an app at something it showed, such as xe-widget opening the
+video a widget's slide is about. It takes only a path of the app itself (`/…`: never another host, no spaces or
+backslashes); the first start opens that page, and a second start sends the running app's main window there and brings
+it forward. A `#fragment` is kept, so hash-routed pages work (the window gets a `hashchange`). Apps built before
+0.5.12 ignore it and simply open.
+
+An app's windows stay on the app: a link or script that goes to another site opens it in the person's browser instead,
+and a server redirect to another site (an open redirect, say) is stopped, so neither `--page` nor a widget can land the
+window on someone else's page. Windows opened with `browser: true` are for another site and are left alone. Still,
+`--page` lets another program open any page of your app while it's signed in, so a page should never change anything
+just by being opened: do changes with POST and a CSRF token.
+
+`--profile=<name>` (or `--phpxe-profile`) runs the app as a separate instance: its own control socket and port (a
+second start with the same profile goes to the running one), its own web storage (cookies, logins, caches: all of it
+in `{data}/profiles/<name>/webview`, so it can be measured or removed on its own), its windows' WM class
+`<id>.<name>` (a menu entry of its own with that `StartupWMClass` gets its own place in the dock), and the window icon
+from `{data}/profiles/<name>/icon.png` when the app has put one there. PHP sees `Desktop::Profile()` and
+`Desktop::ProfileDir()` (`PHPXE_PROFILE`, `PHPXE_PROFILE_DIR`), pages `phpxe.app.info().profile`. A name is letters,
+digits, `-` and `_` (up to 64; anything else is ignored). This is how an app that wraps web sites runs one copy of
+itself per site, each looking like an app of its own, while the plain app (no profile) manages them: it starts
+`Desktop::AppFile()` (its own file, `PHPXE_APP_FILE`; `app.info` `file`) with `--profile=<name>`.
+
+### What an app needs
+
+phpxe and the app's other packages are inside its file (its `vendor/`), and a bundled app carries its PHP. What can be
+missing is outside it, so the manifest says so (`requires` is read from phpxe-desktop 0.5.7 on: an older one refuses
+the key, so build such an app with 0.5.7 or newer):
+
+- `php.version` / `php.extensions`: the PHP a `system` app runs with (a bundled one is checked at build time).
+- `requires["phpxe-desktop"]`: the installed `phpxe-desktop` command, for apps that run it (xe-developer, xe-control).
+  The app's own launcher is the one it was built with; this is about the command on the `PATH`. When the shared
+  command doesn't fit but a version kept side by side does (`~/.local/share/phpxe-desktop/versions/<version>/phpxe-desktop`,
+  put there by xe-market with `phpxe-desktop update --version v<x> --keep`, removed with `update --forget <x>`), the app runs with that copy first on its `PATH` (and in `PHPXE_DESKTOP_COMMAND`), so every
+  app gets a version it was made for. `info --json` lists them (`commands`: `shared`, `stored`). The phpxe library
+  needs nothing: each app carries its own copy in its file.
+- `requires["<app id>"]`: another app it talks to (its local API, its files), e.g. xe-agent.
+
+`doctor` lists them for an app folder with what's installed, and an app's start prints a note for each one that isn't
+met (it still starts). `installed.json` keeps the app's `name`, `requires` and `offers`, so a store sees what installed apps need
+without opening them. Stores fetch them: xe-market installs or updates the apps and the command a new app or version
+needs before it, refuses a version whose needs clash with another installed app's, and warns before removing an app
+others need. `info --json` lists every installed app with its needs checked here (`apps`: `needs` = each requirement
+with the version installed, `php` = bundled, fetched (`using` = the PHP it would take now, `pinned` = its own), or for a system app the PHP it would get or why none fits and the
+extensions the nearest PHP lacks); xe-control shows them with what to do about each.
 
 ## Background apps
 
@@ -331,13 +422,23 @@ An app that has to keep running (a local server other apps use, a sync, a watche
 - **Tray**: an icon (the app's own) in the system tray with *Open* and *Quit*; clicking it opens the window. Closing the
   last window leaves the app running there. It's a StatusNotifierItem, which KDE, most other desktops and GNOME with
   the AppIndicator extension show. Where nothing shows tray icons, the window opens as usual and closing it minimises
-  it instead (`keepRunning`), so the app still keeps running. `PHPXE_NO_TRAY=1` turns the tray off.
+  it instead (`keepRunning`), so the app still keeps running. The panel's watcher can go away while the app runs
+  (GNOME unloads the AppIndicator extension on the lock screen; a shell or panel restart): the app stays on, the icon
+  comes back with the watcher, and starting the app again shows its window meanwhile. Needs phpxe-desktop 0.5.25 or
+  newer; before that the app ended with the watcher. `PHPXE_NO_TRAY=1` turns the tray off.
 - **Autostart**: installing writes `~/.config/autostart/<id>.desktop`, which starts the app at login with
-  `--background` (no window where there's a tray, else a minimised one). Uninstalling removes it. The person's choice
+  `--background` (no window where there's a tray, else a minimised one). The panel often starts after the apps at login:
+  the icon appears whenever it does, and the app waits up to 30 seconds for it before opening its window minimised.
+  Windows the app opens by itself at start (desktop widgets) work before any main window has opened. Uninstalling removes it. The person's choice
   wins: `phpxe.app.autostart(false)` / `Desktop::Autostart(false)` keeps the file with `Hidden=true`, and a later install
   leaves it alone.
 - `phpxe.tray.set({tooltip, attention})` / `Desktop::SetTray($tooltip, $attention)` changes the icon's tooltip and
   marks it as needing attention.
+- **Staying on is optional**: `"background": {"tray": true, "keepRunning": false}` shows the icon but ends with the last
+  window, and `phpxe.app.keepRunning(true)` / `Desktop::KeepRunning(true)` turns staying on for this run (the app's own
+  setting; ask from `onStart` at every start, with `Autostart()` for starting at login). `null` = the manifest's again.
+- **Timer**: `"timer": {"path": "/tick", "minutes": 30}` GETs that path every half hour while the app runs (the first
+  after 30 minutes: use `onStart` for one at start), with the run's token, window or not. What it answers is ignored.
 
 ## A local API
 
@@ -384,12 +485,14 @@ if (Desktop::IsDesktop()) {
 | Method | |
 |---|---|
 | `IsDesktop()`, `IsDev()`, `Id()`, `Args()` | Where it's running and what it was started with. |
+| `Profile()`, `ProfileDir()` | The profile this run is (`--profile=<name>`, see [Installing](#installing)) and its folder, or null. |
+| `AppFile()` | The app's own file (`PHPXE_APP_FILE`), so it can start another copy of itself (`--profile=…`); null in `run`. |
 | `DataDir($sub)`, `CacheDir($sub)`, `AppDir()` | Its folders (created when asked for). |
 | `OpenWindow($url, $opts)`, `CloseWindow($label)`, `SetTitle($title, $label)`, `Windows()` | Windows. |
 | `Emit($name, $data, $label)` | An event for the pages. |
 | `OpenFile`, `OpenFiles`, `OpenFolder`, `SaveFile`, `Message` | Dialogs (they wait for the answer). |
 | `Notify`, `GetClipboard`, `SetClipboard`, `OpenExternal` | Notifications, the clipboard, the browser or the file's own app. |
-| `Autostart($on)`, `SetTray($tooltip, $attention)` | Starting at login, the tray icon (see [Background apps](#background-apps)). |
+| `Autostart($on)`, `KeepRunning($on)`, `SetTray($tooltip, $attention)` | Starting at login, the tray icon (see [Background apps](#background-apps)). |
 | `Call($command, $args)`, `Quit()` | Any launcher command. |
 
 PHP is the app's way to the file system and the network, as on any server: `file_get_contents`, PDO, curl and so on
@@ -412,10 +515,94 @@ await phpxe.dialog.message('Delete it?', {buttons: 'yesno', kind: 'warning'});  
 await phpxe.notify('Done', 'Everything is saved.');
 await phpxe.clipboard.write('text'); await phpxe.clipboard.read();
 await phpxe.app.autostart(); await phpxe.app.autostart(false);  // starts at login? / switch it
+await phpxe.app.keepRunning(true);  // stay in the tray when the last window closes (this run; null = the manifest's)
 await phpxe.tray.set({tooltip: '3 requests today', attention: true});
 await phpxe.shell.open('https://example.com');  // the browser (pages open web addresses only; files from PHP)
+await phpxe.window.bounds();                    // {x, y, width, height} on the screen
+await phpxe.window.move(40, 60); await phpxe.window.setLayer('below');  // normal | below | above
 phpxe.on('saved', (data) => …);                 // events from Desktop::Emit or phpxe.emit
+phpxe.on('window.moved', ({x, y}) => …);        // this window was moved (by the person or by move())
+await phpxe.window.open('/tabs', {bar: 36, shortcuts: ['ctrl+t', 'ctrl+w']});  // a bar over views (tabs), see below
+const v = await phpxe.view.open('https://example.com/', {label: 'tabs'});      // a view in that window
 ```
+
+Every `window.*` call acts on the window that asks, or on another one given its `label` in the options.
+
+### Desktop widgets
+
+A window can sit on the desktop like an OS widget: `phpxe.window.open(url, {desktop: true, …})` (or
+`Desktop::OpenWindow($url, [...])` from PHP). `desktop` stands for all of these, and each can also be asked for alone:
+
+| Option | `desktop: true` | |
+|---|---|---|
+| `frameless` | yes | No title bar or borders. |
+| `transparent` | yes | What the page leaves see-through shows the desktop (with a compositor; without one it's black). |
+| `layer` | `below` | `normal`, `below` (under other windows) or `above`. |
+| `allWorkspaces` | yes | On every workspace. |
+| `skipTaskbar` | yes | Not in the taskbar or the window switcher. |
+| `focus` | no | Doesn't take the keyboard when it opens. |
+| `resizable` | — | A desktop window takes the size it's given (`width`, `height`, `window.setSize`), never the manifest's `minWidth`/`minHeight`. |
+| `x`, `y` | | Where its top left corner goes (logical pixels). |
+
+A frameless window has no title bar to drag, so the page offers a handle: call `phpxe.window.drag()` on its
+`mousedown` and the window follows the pointer while the button is held. `window.moved` tells the page where it ended
+up, to keep it for the next start. `window.list` marks desktop windows (`desktop: true`), and showing the app (the tray's
+Open, a second start, `app.activate`) shows its own window, never one of them. Windows on Wayland can't be placed or
+kept below others, so an app with desktop windows sets `window.backend` to `x11` (XWayland). xe-widget
+is built this way.
+
+### Browser windows
+
+`phpxe.window.open('http://127.0.0.1:8123/', {browser: true, label: 'site'})` shows another site in a window of the
+app: a web project's own server while it's being made (xe-developer's Preview), a local tool's page. Only http(s)
+addresses; without `browser`, a window only shows the app's own pages. The page gets no `window.phpxe` and can't call
+the app (the bridge runs only on the app's own origin, and only with its window's key); its title becomes the window's,
+the right-click menu and the inspector are the browser's own, and `window.list` marks it `browser: true`. Showing the
+app never brings one forward. `window.reload` / `window.focus` / `window.close` with its `label` work on it as usual.
+
+### Views: tabs under a bar
+
+An app that shows other sites as a browser does (a web site wrapped as an app, a tab strip over a site) opens a window
+with a **bar**: `phpxe.window.open('/tabs', {bar: 36})`. The app's page then takes the top 36 pixels of the window,
+and **views** fill the rest: web pages of any site, each a tab, one shown at a time. The page is the tab strip, the
+address bar, whatever the app wants; the views are the sites.
+
+```js
+const v = await phpxe.view.open('https://example.com/');          // a new view, shown ({show: false}: behind)
+await phpxe.view.show(v); await phpxe.view.close(v);
+await phpxe.view.load(v, 'https://example.com/about'); await phpxe.view.back(v); await phpxe.view.forward(v);
+await phpxe.view.reload(v); await phpxe.view.stop(v); await phpxe.view.zoom(v, 1.25);
+await phpxe.view.list();        // [{view, window, url, title, loading, progress, canGoBack, canGoForward, shown}]
+await phpxe.view.move(v, 'other');   // to another window with a bar (its tab now)
+await phpxe.window.setBar(0);        // the bar's height (0 hides it); on a window opened without one, gives it a bar and views
+phpxe.on('view.title', ({view, title}) => …);
+phpxe.on('view.url', ({view, url, canGoBack, canGoForward}) => …);
+phpxe.on('view.loading', ({view, loading, progress}) => …);
+phpxe.on('view.icon', ({view, icon}) => …);           // the page's icon (an address), when it has one
+phpxe.on('view.fullscreen', ({view, on}) => …);       // a video gone full screen: the bar is hidden meanwhile
+phpxe.on('view.closed', ({view}) => …);               // the page closed itself (window.close())
+phpxe.on('view.newWindow', ({view, url, new: n, kind}) => …);  // see below
+```
+
+A view's page gets no `window.phpxe` (it's another site) and keeps its own right-click menu; its downloads go to
+Downloads with a notification, like a window's; the side buttons of a mouse go back and forward; a page that hangs or
+crashes is restarted like an app page. `view.*` calls name the view (`view.open` takes the window's `label` in its
+options, else the caller's); `view.list` without a `label` lists every window's.
+
+**New windows.** When a page asks for a window (`window.open`, `target="_blank"`, a middle or Ctrl click on a link),
+the launcher makes a view for it, hidden, and tells the bar page `view.newWindow` with the view that asked (`view`),
+the address (`url`), the new view (`new`) and how it was asked for (`kind`: `popup` = the page's own `window.open` or
+`target="_blank"`, `link` = a middle or Ctrl click, which a browser would open in the background). The page decides: `view.show(new)` makes it a tab here,
+`view.move(new, label)` puts it in another window (one it opened with a bar first), `view.close(new)` drops it (and
+opens the address some other way, say in another app). A view opened by a page through `window.open` is related to
+it, so a sign-in pop-up still reaches the page that opened it (`window.opener`, `postMessage`) and can close itself.
+
+**Shortcuts.** A window opened with `shortcuts: ['ctrl+t', 'ctrl+w', 'ctrl+tab', 'ctrl+shift+tab', 'ctrl+l',
+'alt+left', 'f5']` hears those key combinations wherever the keyboard is in the window, a view's page included, as
+`window.shortcut` (`{key: 'ctrl+t'}`), and the page never gets them; `window.setShortcuts([...])` replaces the list
+(the way a window the launcher opened, the app's first, gets its shortcuts, after `setBar`). Modifiers `ctrl`, `shift`, `alt`, `super`; keys
+are letters, digits, `f1`–`f24`, `tab`, `left`/`right`/`up`/`down`, `enter`, `escape`, `space`, `backspace`,
+`delete`, `home`/`end`, `pageup`/`pagedown`, `plus`/`minus`/`equal`, and a few punctuation names.
 
 The windows behave like an app's:
 

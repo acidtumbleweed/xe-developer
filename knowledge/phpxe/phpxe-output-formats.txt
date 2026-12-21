@@ -81,7 +81,7 @@ use Acidtumbleweed\Phpxe\Assembly\Pipeline\Import\SerializedImporter;
 $loader = new AssemblyLoader(__DIR__ . '/../build', new SerializedImporter(), 'mysite:');
 ```
 
-The third argument is the APCu key prefix (without it, or without APCu, nothing is cached). Keys include the build folder's modification time, so a new build is never served from an old cache entry.
+The third argument is the APCu key prefix (without it, or without APCu, nothing is cached). Each key includes the modification time of the assembly's own file, so rebuilding one page, or the whole build, is never served from an old cache entry.
 
 Only load `.pxe` files your own build produced: unserializing data from elsewhere isn't safe.
 

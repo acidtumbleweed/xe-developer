@@ -54,7 +54,29 @@ The message shows the whole path you wrote. Use `{post[author][name]?}` if it ma
 Failed to load assembly 'blog/post' from '/srv/site/build/blog/post'.
 ```
 
-The page name is wrong, or the build is out of date: build again.
+The page name is wrong, or the build is out of date: build again. (The message names the folder on the server, which is right for your log and wrong for a visitor: show your own error page, as "Handling errors" below does.)
+
+**An in-memory loader asked for something it doesn't know**:
+
+```
+Assembly 'com/card' isn't registered with this in-memory loader (it has no build folder to load it from).
+```
+
+`Compiler::Loader()` only knows the components that compiler compiled. Compile the template with the same `Compiler`, or load from a build folder.
+
+**An attribute name from a variable that isn't a name**:
+
+```
+An attribute name can not contain spaces, quotes, <, >, / or =, got "on click".
+```
+
+`<a {attr}="…">` takes a plain attribute name; anything that could add attributes or markup stops the render. And when the name turns out to be `srcdoc`:
+
+```
+srcdoc="..." can not take a value from a variable: it is a whole HTML document, which escaping can not make safe.
+```
+
+(Written as `srcdoc="{x}"` in the template, this is a compile error with the same advice: give the frame a page of its own and point `src` at it.)
 
 **A component without a loader** (compiling in memory):
 
@@ -116,6 +138,6 @@ Keep the error page itself simple: if it depends on the same data as the page th
 
 ## Finding errors before visitors do
 
-- **Build in CI.** `phpxe build` fails on every compile error, so a broken template never ships.
+- **Build in CI.** `phpxe build` fails on every compile error, so a broken template never ships. `phpxe check pages` does the same without writing a build: the command for a pull request check or a pre-commit hook ([Building a site](chapter phpxe-building-a-site)).
 - **Render every page in a test** with typical data, and with edge cases (an empty list, a missing optional field). [Testing templates](chapter phpxe-testing-templates) shows how.
 - **Prefer explicit values over `?`**: setting `'subtitle' => null` documents that it may be empty; sprinkling `?` everywhere hides typos.

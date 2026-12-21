@@ -108,3 +108,12 @@ Component 'card' needs a "class" or a "template".
 Component 'card': class 'App\Card' does not exist.
 Plugin at '/site/themes/default' has no valid phpxe.json.
 ```
+
+Those stop the build. A key the compiler doesn't know only warns (the build runs, `phpxe build` and `phpxe check` print it), and a suggestion is added when a known key is close:
+
+```
+phpxe: warning: phpxe.json: unknown key "componentDirectry" (did you mean "componentDirectory"?)
+phpxe: warning: phpxe.json: unknown key "embedd" in component "card" (did you mean "embed"?)
+```
+
+Keys starting with `$` or `_` are yours to use for notes (`"$schema"`, `"_comment"`) and never warned about. From PHP, `CompilerConfiguration::Warnings()` lists them after `FromFile()`/`FromArray()`.

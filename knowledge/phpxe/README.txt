@@ -154,6 +154,10 @@ scheme adds it once at start-up: `Runtime::$urlSchemes[] = 'notes';`.
 <a href="{link}">Open</a>      <!-- link = "javascript:alert(1)" → <a href="about:invalid#unsafe-url">Open</a> -->
 ```
 
+The check follows the attribute, not the template: `<a {attr}="{link}">` with `attr` = `href` checks `link` the same
+way when the page runs, because the name is only known then. `srcdoc="{x}"` is refused at compile time: its value is
+a whole HTML document, which escaping can't make safe. Give the frame a page of its own and point `src` at it.
+
 What escaping can't make safe, so never fill from untrusted text: event handlers (`onclick="{x}"`: the value is
 JavaScript), `style="{x}"`, and the inside of `<script>` and `<style>`. Pass data to scripts through a
 `data-*` attribute and read it with `dataset`.
@@ -251,6 +255,7 @@ receives.
 ### Loops: `<foreach>`
 
 Loop over any array or `Traversable` (query results, generators...); `null` counts as an empty list. `as` names the current item.
+A generator may yield the same key more than once, or objects as keys: every item still loops.
 
 ```html
 <ul>
@@ -606,6 +611,10 @@ $assembly = $compiler->CompileFile('pages/index.html');
 echo $assembly->CreateContext($compiler->Loader())->Render();   // the loader knows the compiled components
 ```
 
+`Loader()` is an in-memory loader: it knows exactly the components this compiler compiled and never reads a build
+folder (or anything else on disk). `CompileAll('pages')` compiles every page under a folder in a fixed order and
+returns the assemblies by name, writing nothing: what `phpxe check` and the tests use.
+
 ### Compile errors
 
 Mistakes are caught at build time, with the file, line and column:
@@ -643,6 +652,17 @@ vendor/bin/phpxe build pages build --config=phpxe.json
 Built 2 assemblies in 3ms -> build
 ```
 
+`phpxe check pages` compiles everything the same way and writes nothing: the quick test for a pull request or a
+pre-commit hook. Both commands exit with 1 on a compile error (named with file, line and column) and 2 when the
+command line is wrong; `phpxe --help` and `phpxe --version` do what you'd expect. A `phpxe.json` key the compiler
+doesn't know (a typo like `"embedd"`) is reported as a warning with a suggestion, and the build still runs.
+
+While you work, `phpxe build pages build --watch` keeps running and builds again whenever a page, a component, a
+plugin or `phpxe.json` changes (a compile error is printed and it keeps watching; Ctrl+C stops). For editors and
+other tools, `--json` prints one JSON object per run instead of text: `{"ok": true, "command": "build", "built":
+[...], "out": "build", "format": "native", "warnings": [], "ms": 3}`, or on an error `{"ok": false, "error": "...",
+"file": "pages/bad.html", "line": 1, "column": 1, ...}` with the same exit codes.
+
 Or from PHP:
 
 ```php
@@ -658,7 +678,7 @@ those: other files in the folder are left alone).
 |---|---|---|
 | `native` (default) | Generated PHP code: each template becomes a PHP function. | Almost always. About 2× faster than Twig/Latte ([benchmarks](docs/BENCHMARKS.md)); opcache keeps it in memory. |
 | `php` | The instruction graph as a PHP file (`var_export`), interpreted at runtime. | Debugging the interpreter. |
-| `pxe` | The instruction graph, serialized and gzipped. | If you need assemblies as data (e.g. in APCu). |
+| `pxe` | The instruction graph, serialized and gzipped. | If you need assemblies as data (e.g. in APCu). Loading one only ever creates phpxe's own assembly classes (`SerializedImporter::IsAllowed`): a file naming any other class is refused. |
 
 ### Configuration (`phpxe.json`)
 
@@ -679,7 +699,9 @@ those: other files in the folder are left alone).
 
 Paths are relative to the config file. `defaults` gives variables a value for pages that don't set them (plain values:
 strings, numbers, booleans, null and arrays of those); see [Optional variables](#optional-variables-with-). `plugins` can be `"auto"` (default: every installed plugin), `false`, a list of
-package names, or `{ "vendor/plugin": { "prefix": "x-" } }` to rename a plugin's components.
+package names, or `{ "vendor/plugin": { "prefix": "x-" } }` to rename a plugin's components. Unknown keys are
+warnings (`CompilerConfiguration::Warnings()`; `phpxe build` prints them), so a misspelled option can't silently
+do nothing.
 
 ### Custom elements (patterns)
 
@@ -842,8 +864,8 @@ foreach (['Ann', 'Bo'] as $name)
 With the default native format, opcache already keeps compiled pages in shared memory, which is faster than APCu,
 memcached or Redis ([measured](docs/BENCHMARKS.md#where-to-store-assemblies-the-memcache-question)). Interpreted
 `.pxe` assemblies can additionally be cached in APCu with a key prefix:
-`new AssemblyLoader($dir, new SerializedImporter(), 'my-site:')`. Entries are tied to the build, so a rebuild is never
-served stale.
+`new AssemblyLoader($dir, new SerializedImporter(), 'my-site:')`. Each entry is tied to its own file's modification
+time, so rebuilding one page (or the whole build) is never served stale.
 
 ### Deploy
 
@@ -857,6 +879,15 @@ served stale.
 | Your app code | Whatever your front controller uses, such as data access and component classes. |
 
 Templates (`pages/`, `components/`), `phpxe.json`, compile-time classes and plugins stay on your machine.
+
+Treat the build folder like PHP code: `.php` assemblies *are* code, and `.pxe` files are unserialized. Only deploy
+builds you made, and keep the folder outside the web root (nothing in it is meant to be fetched directly).
+
+**Other platforms.** phpxe is pure PHP and runs anywhere PHP 8.2 does; the test suite runs on Linux and Windows in CI.
+Two things to know when a build travels: assembly names are paths and keep their case, and macOS and Windows file
+systems don't care about case while Linux does, so name pages and components in lower case and write them the same
+way in templates. Templates saved with a UTF-8 byte order mark (some Windows editors add one) compile the same: the
+mark is dropped.
 
 ---
 
@@ -907,8 +938,17 @@ execution modes (native and interpreted) to keep them identical.
 composer install
 composer test                      # interpreted
 PHPXE_NATIVE=1 composer test       # the same suite against generated (native) code
-php -d apc.enable_cli=1 vendor/bin/phpunit   # also runs the APCu test
+php -d apc.enable_cli=1 vendor/bin/phpunit   # also runs the APCu tests
+packages/compiler/bin/phpxe check tests/Fixtures/components   # compile the fixtures, write nothing
 ```
+
+CI runs the suite on PHP 8.2, 8.3 and 8.4 on Ubuntu and on PHP 8.3 on Windows, then builds [examples/site](examples/site)
+with the command line tool and fetches its pages through PHP's built-in server on each of them. A pushed version tag tells every
+repository built with phpxe about the release, and each opens a pull request that updates and tests itself
+([docs/UPDATES.md](docs/UPDATES.md)). `.gitattributes` keeps every text
+file in the repository on LF line endings, so templates and generated code compare the same everywhere.
+[docs/AUDIT-2026-12.md](docs/AUDIT-2026-12.md) is the latest audit of the code base (security, performance, ease
+of use, portability): what was fixed and what's on the backlog.
 
 ## License
 

@@ -18,6 +18,10 @@ A phpxe site is deployed like any PHP site, with one difference: you build the t
 
 The web server's document root is `public/`. Nothing else should be reachable from the web.
 
+Treat `build/` like PHP code, because it is: native and `php` assemblies are PHP files, and `.pxe` files are unserialized when loaded. Deploy only builds you made, never a build folder from somewhere else.
+
+**Names keep their case.** Assembly names are paths (`blog/Post` and `blog/post` are two files). Windows and macOS file systems don't care about case while Linux does, so a site that works on a Mac can miss a page on a Linux server when a template or route spells a name differently. Name pages and components in lower case and write them that way everywhere.
+
 ## Way 1: build on your machine, upload
 
 ```bash
@@ -32,7 +36,7 @@ Simple, and the server needs no Composer. Over FTP, upload the same folders.
 
 ## Way 2: build in CI
 
-Your CI runs `composer install`, `composer test` and `composer build`, then `composer install --no-dev` and ships the folder (as an archive, a container image or by rsync). The build never happens on a machine that's also serving requests, and a template error fails the pipeline instead of a deploy.
+Your CI runs `composer install`, `composer test` and `composer build`, then `composer install --no-dev` and ships the folder (as an archive, a container image or by rsync). The build never happens on a machine that's also serving requests, and a template error fails the pipeline instead of a deploy. On pull requests, `vendor/bin/phpxe check pages` compiles everything without writing a build.
 
 ## Way 3: build on the server
 
@@ -132,3 +136,4 @@ $context->Set('base', $base);
 - opcache on; PHP-FPM reloaded if timestamps aren't checked
 - errors logged, not shown (`display_errors=Off`), with an error page ([Runtime errors](chapter phpxe-runtime-errors))
 - PHP 8.2 or newer on the server (`php -v`)
+- page and component names spelled the same everywhere, in lower case (Linux servers are case-sensitive)

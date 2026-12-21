@@ -16,7 +16,7 @@ $loader = new AssemblyLoader(__DIR__ . '/../build');
 
 - `$root` is the build folder. Paths are resolved when pages load, so the folder can be moved or deployed anywhere.
 - `$importer` reads one format: `PhpImporter` for `native` and `php` builds (the default), `SerializedImporter` for `pxe`.
-- `$apcuPrefix` turns on APCu caching across requests (for `pxe` and `php`; see [Output formats](chapter phpxe-output-formats)).
+- `$apcuPrefix` turns on APCu caching across requests (for `pxe` and `php`; see [Output formats](chapter phpxe-output-formats)). Entries follow each file's modification time, so a rebuilt page is picked up at once.
 
 If the build has a `runtime.php` (plugin code and services), the loader includes it as soon as it's created.
 

@@ -71,6 +71,8 @@ Template: `"template"` in `phpxe.json`, `#[Template('file.html')]`, or `ICompile
 
 ```bash
 vendor/bin/phpxe build pages build [--config=phpxe.json] [--format=native|php|pxe] [--bootstrap=file.php]
+vendor/bin/phpxe check pages        # compile everything, write nothing (CI, pre-commit)
+vendor/bin/phpxe --help             # exit codes: 0 ok, 1 compile error, 2 wrong command line
 ```
 
 ```php
@@ -78,6 +80,8 @@ $compiler = new Compiler(CompilerConfiguration::FromFile('phpxe.json'));
 $assembly = $compiler->Compile($source, 'name.html');
 echo $assembly->CreateContext($compiler->Loader())->Set('x', 1)->Render();
 $compiler->Build('pages', 'build');                          // what the command does
+$compiler->CompileAll('pages');                              // name → Assembly, nothing written
+$configuration->Warnings();                                  // unknown phpxe.json keys
 NativeExporter::Load($assembly);                              // run as generated code
 ```
 
