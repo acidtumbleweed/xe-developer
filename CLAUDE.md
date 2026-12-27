@@ -65,6 +65,17 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   doesn't start a job but answers `terminal` = `ShellLine(RunArgv(..., '.', ..., true))` (args after `--`), which
   project.js types into a new terminal (`runInTerminal`); build mode `script` only for them (`Modes()`), the install
   step = `InstallArgv` (`--phpxe-install`); the page hides Components/Plugins. Template `console` = phpxe-desktop's.
+- **Installed on this computer** = `Installs` (src/Installs.php): `State($store, $project)` reads phpxe-desktop's
+  installed.json (`AppsDir()`/<id>, else /opt/phpxe-desktop/<id>: keep it in step with install.rs), xe-market's
+  settings `from` (`FromMarket`: its data folder's settings.json, read only) and our record (setting `install:<path>`:
+  id, version, commit, at, job) → `by` here | market | other, `changes` (the manifest's version, commits since the
+  recorded commit, uncommitted), `can` (`HOWS`). `Refusal()`: xe-market's and sudo installs are never touched from
+  here (Run is the answer). POST /api/projects/install-app {p, how} = the build steps (Build options) + `UninstallStep`
+  (reinstall: `--uninstall --purge` of the installed copy; console apps `--phpxe-*`) + `InstallStep`, kind `build`,
+  meta `then.install` = `Then()`, which GET /api/jobs/{id} hands to `Remember()` once the job worked (once per job id),
+  like `then.add_project`. Build options' "Install it afterwards" goes through the same checks and record. The
+  Overview card = `install_view()` in index.php + pages/project.html `[data-install-card]`, buttons
+  `[data-install-app=install|update|reinstall|uninstall]` in project.js (reinstall and uninstall confirm first).
 - **Prepared projects** (xe-journal: only its own parts + a pinned base; `Projects::PREPARE` = an executable
   bin/prepare.sh and no composer.json at the root): the script makes `PREPARED` = app/, which is `project['app']`: the
   folder with vendor/ (`installed`, `kind`), the one Run/Build/Check use (`BuildArgv(..., $project)` adds `-o` into the

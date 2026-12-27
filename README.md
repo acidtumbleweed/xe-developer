@@ -87,7 +87,7 @@ Publishing from your own organisation, end to end: xe-market's
 | **PHP runtimes** | PHPs to bundle into built apps (download a static PHP, pack this computer's, import a file) and this computer's PHPs |
 | **GitHub** | Sign in / out (in the terminal, with `gh`), your repositories, clone (an app or phpxe site is added to your list); one-click clones of phpxe and phpxe-desktop. An app's Git tab has **Put it on GitHub…**: a new repository on your account from its folder, pushed, with the topic `built-with-phpxe` (how repositories built with phpxe are found: phpxe's update workflow, for one). Publishing apps from your own organisation, end to end: xe-market's [docs/PUBLISHING.md](https://github.com/acidtumbleweed/xe-market/blob/main/docs/PUBLISHING.md) |
 | **Activity** | GitHub across every repository at once (your apps with a GitHub remote, plus any you add by name): workflows **running now**, open **pull requests** with their checks (Merge (squash / merge / rebase, branch deleted) or Close), **recent runs** per repository (Steps = its jobs and steps, Re-run, Re-run failed, Cancel, Log = the failed steps' or the whole log), **Start a workflow** (any with `workflow_dispatch`, with the inputs it declares, on a branch or tag), and **Branches to tidy** (across every repository: a merged pull request's branch, a closed one's, or one with nothing the default branch hasn't got, ticked and deleted together; the default branch, protected branches, open pull requests and branches with work of their own are never offered; a switch per repository, or for all at once, turns on GitHub's own "delete merged branches automatically"). Asks GitHub every 30 s while the page is open (15 s with something running), with ETags so unchanged answers don't count against the rate limit; the header says how many requests GitHub still allows |
-| **An app** | Run ⚙ and Build ⚙ (with saved options), 🌐 Serve for an app that is also a website (below), 🚀 Release (opens it in xe-deploy; an app without its release files is offered **Add release files** first), Edit files, Doctor; tabs Overview, Git, Plugins (the marketplace as this app sees it: only the kinds it can take, **In this app** / **Available**, Add / Remove), Manifest |
+| **An app** | Run ⚙ and Build ⚙ (with saved options), **On this computer** (Install, Update, Reinstall, Uninstall: the app installed from its folder as xe-market would install it, below), 🌐 Serve for an app that is also a website (below), 🚀 Release (opens it in xe-deploy; an app without its release files is offered **Add release files** first), Edit files, Doctor; tabs Overview, Git, Plugins (the marketplace as this app sees it: only the kinds it can take, **In this app** / **Available**, Add / Remove), Manifest |
 | **Edit files** | Component editor: CodeMirror with phpxe highlighting, tag completion, a palette of components, compile errors marked on their lines; ▶ Run / Serve and ■ Stop (and a site's, or a web side's, Preview / Browser) in its bar |
 | **Your apps** (sidebar) | Grouped (Apps, Sites, phpxe sources), A–Z, one line each (hover for the folder); groups fold and stay folded; **Find an app…** with more than 8 (Enter opens the first). A bar on the left = Git: green nothing to do, blue only a release, yellow the rest. Each app's Git state as of its last fetch: ✓ up to date, ↓n out of date (to pull), ↑n not pushed, both = diverged, `local` = no remote branch, • = changes not committed (hover for details). ⟳ **Fetch all** asks every remote; ⇣ **Pull all** brings every app up to date, fast-forward only (one with commits of its own is left for its Git tab). One that fails doesn't stop the rest |
 | **Terminal** | Ctrl+` on any page: real shells docked at the bottom, tabs per app, they keep running between pages |
@@ -127,6 +127,17 @@ The ⚙ next to Run and Build opens the options, saved per app:
   or pack into a phar: see phpxe-desktop's README "Protecting the code"), **sign it** with your key (made there with one
   click; its public key is shown to copy into a marketplace listing), skip the build step, install it
   afterwards; optionally written into the app's `phpxe-desktop.json` as its defaults. The dialog shows the command it runs.
+
+### Installing an app on this computer
+
+An app's Overview has **On this computer**. **Install** builds it (with its Build options) and installs the file the
+way xe-market would, from its folder: it's in your applications menu, or on your PATH as its command, and runs like any
+app, no release needed. After you change it or pull, the card says what changed since the install (commits, uncommitted
+changes, another version in the manifest): **Update** installs a new build over the old one and keeps its data,
+**Reinstall** removes the installed copy with its data and cache first and installs it fresh, **Uninstall** takes it off
+(its data stays). An app that xe-market installed is left to xe-market, which checks the publisher's signature and brings
+its updates: the card says so, and **▶ Run** is how to try the folder's code. An app installed for everyone (sudo) isn't
+changed from here either. Build options' "Install it afterwards" is the same install, under the same rules.
 
 ### Command-line apps
 

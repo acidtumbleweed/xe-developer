@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../vendor/autoload.php';
 
-use XeDeveloper\{Activity, AiError, Assistant, Git, GitHub, Jobs, Marketplace, Plugins, Proc, Projects, Runtimes, Signing, Store, Terminals, Tool};
+use XeDeveloper\{Activity, AiError, Assistant, Git, GitHub, Installs, Jobs, Marketplace, Plugins, Proc, Projects, Runtimes, Signing, Store, Terminals, Tool};
 
 $tmp = sys_get_temp_dir() . '/xd-tests-' . bin2hex(random_bytes(4));
 mkdir("$tmp/home", 0777, true);
@@ -166,6 +166,75 @@ test('Command-line apps: arguments after --, a line for the terminal, script mod
         Projects::NewSteps('console', "$tmp/newcli", 'Cli', 'com.example.c', '/x/pd')[0]);
     throws(fn() => Projects::NewSteps('console', "$tmp/newcli", 'Cli', 'com.example.c', '/x/pd', '0.3.1'), 'phpxe-desktop 0.4.0 or newer');
     same('/x/pd', Projects::NewSteps('console', "$tmp/newcli", 'Cli', 'com.example.c', '/x/pd', '0.4.0')[0]['argv'][0]);
+});
+
+test('Installed on this computer: phpxe-desktop\'s record, xe-market\'s mark, ours; what\'s allowed; the steps; remembered once per job', function () use ($tmp) {
+    $store = new Store("$tmp/store-inst.sqlite");
+    $root = "$tmp/inst";
+    mkdir("$root/vendor", 0777, true);
+    file_put_contents("$root/phpxe-desktop.json", json_encode(['id' => 'com.example.inst', 'name' => 'Inst', 'version' => '1.2.0', 'kind' => 'console', 'install' => ['command' => 'inst']]));
+    file_put_contents("$root/composer.json", '{}');
+    $project = Projects::Inspect($root);
+    same(null, Installs::State($store, ['site' => true, 'id' => 'x', 'path' => '/s']), 'a website isn\'t installed');
+    $s = Installs::State($store, $project);
+    same([false, null, ['install']], [$s['installed'], $s['by'], $s['can']]);
+    same(null, Installs::Refusal($s, 'install'));
+    check(str_contains((string)Installs::Refusal($s, 'update'), 'isn\'t installed'));
+    check(str_contains((string)Installs::Refusal($s, 'frob'), 'Install, update'));
+    same(["$root/dist/inst", '--phpxe-install'], Installs::InstallStep($project, Projects::BUILD_DEFAULTS)['argv']);
+    // Installed by hand (./inst --phpxe-install): phpxe-desktop's record, nothing of ours.
+    $apps = Installs::AppsDir();
+    check(str_starts_with($apps, "$tmp/home/"), 'the tests\' own data folder');
+    mkdir("$apps/com.example.inst", 0777, true);
+    file_put_contents("$apps/com.example.inst/inst", '');
+    file_put_contents("$apps/com.example.inst/installed.json", json_encode(['id' => 'com.example.inst', 'version' => '1.1.0', 'file' => "$apps/com.example.inst/inst", 'system' => false, 'files' => [], 'kind' => 'console', 'command' => 'inst']));
+    $s = Installs::State($store, $project);
+    same([true, 'other', '1.1.0', 'inst', ['update', 'reinstall', 'uninstall']], [$s['installed'], $s['by'], $s['version'], $s['command'], $s['can']]);
+    same(['the manifest says 1.2.0 now (installed: 1.1.0)'], $s['changes']);
+    check(str_contains((string)Installs::Refusal($s, 'install'), 'installed already'));
+    same(null, Installs::Refusal($s, 'reinstall'));
+    same(["$apps/com.example.inst/inst", '--phpxe-uninstall', '--phpxe-purge'], Installs::UninstallStep($s, true)['argv']);
+    same(["$apps/com.example.inst/inst", '--phpxe-uninstall'], Installs::UninstallStep($s, false)['argv']);
+    same(['/x/app', '--uninstall', '--purge'], Installs::UninstallStep(['kind' => 'window', 'file' => '/x/app'], true)['argv']);
+    // Ours: a job's `then`, remembered once it worked; what changed since shows.
+    Git::Init($root);
+    // Committed with a one-off identity: SetIdentity would write the global config the Git test expects empty.
+    $commit = fn(string $m) => same(0, Git::Run($root, ['add', '-A'])['code'] + Git::Run($root, ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', $m])['code'], "commit $m");
+    $commit('First');
+    $then = Installs::Then($project, 'update');
+    same([$root, 'com.example.inst', '1.2.0', 'update'], [$then['path'], $then['id'], $then['version'], $then['how']]);
+    check(preg_match('/^[0-9a-f]{40}$/', $then['commit']) === 1, 'the commit it was built from');
+    Installs::Remember($store, $then, 'job-1');
+    same('here', Installs::State($store, $project)['by']);
+    file_put_contents("$apps/com.example.inst/installed.json", json_encode(['id' => 'com.example.inst', 'version' => '1.2.0', 'file' => "$apps/com.example.inst/inst", 'kind' => 'console', 'command' => 'inst']));
+    same([], Installs::State($store, $project)['changes'], 'installed as it is now: nothing changed');
+    file_put_contents("$root/README.md", "x\n");
+    same(['uncommitted changes'], Installs::State($store, $project)['changes']);
+    $commit('Second');
+    same(['1 commit since it was installed'], Installs::State($store, $project)['changes']);
+    Installs::Remember($store, ['version' => '9.9.9'] + $then, 'job-1');
+    same('1.2.0', $store->Get("install:$root")['version'], 'the same job writes once');
+    Installs::Remember($store, ['version' => '9.9.9'] + $then, 'job-2');
+    same('9.9.9', $store->Get("install:$root")['version']);
+    // xe-market's: left to xe-market, whatever we recorded.
+    $market = dirname($apps, 2) . '/' . Installs::MARKET;
+    mkdir($market, 0777, true);
+    file_put_contents("$market/settings.json", json_encode(['from' => ['com.example.inst' => ['source' => 'https://example.com/x', 'version' => '1.2.0']]]));
+    $s = Installs::State($store, $project);
+    same(['market', [], []], [$s['by'], $s['can'], $s['changes']]);
+    check(str_contains((string)Installs::Refusal($s, 'update'), 'xe-market'));
+    check(str_contains((string)Installs::Refusal($s, 'uninstall'), 'xe-market'));
+    unlink("$market/settings.json");
+    // For everyone (sudo): left alone too.
+    file_put_contents("$apps/com.example.inst/installed.json", json_encode(['id' => 'com.example.inst', 'version' => '1.2.0', 'file' => "$apps/com.example.inst/inst", 'system' => true, 'kind' => 'console']));
+    $s = Installs::State($store, $project);
+    same([true, []], [$s['system'], $s['can']]);
+    check(str_contains((string)Installs::Refusal($s, 'update'), 'everyone'));
+    // Uninstalled from here: forgotten.
+    Installs::Remember($store, ['how' => 'uninstall'] + $then, 'job-3');
+    same(null, $store->Get("install:$root"));
+    same(null, Installs::Record('com.example.nothing'));
+    same(null, Installs::Record('../x'), 'an id, not a path');
 });
 
 test('Release files: the GitHub workflow, bin/release.sh and phpxe updates are written once, and the manifest readied', function () use ($tmp) {

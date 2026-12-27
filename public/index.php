@@ -25,6 +25,7 @@ use XeDeveloper\Marketplace;
 use XeDeveloper\Runtimes;
 use XeDeveloper\Signing;
 use XeDeveloper\GitHub;
+use XeDeveloper\Installs;
 use XeDeveloper\Terminals;
 use XeDeveloper\Deploy;
 use XeDeveloper\Jobs;
@@ -203,6 +204,23 @@ function project_view(array $project): array
     ];
 }
 
+/** How the app stands installed on this computer, for the Overview's card (null = not a desktop app). */
+function install_view(?array $state): ?array
+{
+    if ($state === null)
+        return null;
+    $by = ['here' => 'from this folder', 'market' => 'from xe-market', 'other' => 'by hand (not from here)'][$state['by']] ?? '';
+    return $state + [
+        'byText' => $by,
+        'oursWhen' => $state['ours'] ? date('j M Y, H:i', (int)$state['ours']['at']) . (($state['ours']['commit'] ?? '') !== '' ? ', commit ' . substr($state['ours']['commit'], 0, 7) : '') : '',
+        'changesText' => implode('; ', $state['changes']),
+        'canInstall' => in_array('install', $state['can'], true),
+        'canUpdate' => in_array('update', $state['can'], true),
+        'market' => $state['by'] === 'market',
+        'console' => $state['kind'] === 'console',
+    ];
+}
+
 /** Where a project's web side answers (an app with phpxe-web.json), '' for the rest. */
 function web_url(Store $store, array $project): string
 {
@@ -323,6 +341,7 @@ try
             'desktop' => $desktop,
             'toolInstalled' => $tool->Path() !== null,
             'githubName' => basename($project['path']),
+            'install' => install_view(Installs::State($store, $project)),
         ]);
     }
 
@@ -583,9 +602,18 @@ try
                 fail("Make its app folder first: Prepare runs {$project['prepare']}.");
             $argv = Projects::BuildArgv($exe, $root, $o, $project);
             $steps = array_values(array_filter([Projects::PrepareStep($project), ['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv]]));
+            $meta = ['kind' => 'build', 'project' => $root];
             if ($o['install'])
-                $steps[] = ['label' => $project['console'] ? "Install it (the {$project['command']} command)" : 'Install it (your applications menu)', 'argv' => Projects::InstallArgv($project, $o)];
-            json_out(['job' => $jobs->Start("Build {$project['name']}", $steps, ['kind' => 'build', 'project' => $root])]);
+            {
+                // "Install it afterwards": the same rules as the Overview's Install/Update, recorded the same way.
+                $state = Installs::State($store, $project) ?? fail('Only a desktop app is installed.');
+                $how = $state['installed'] ? 'update' : 'install';
+                if (($why = Installs::Refusal($state, $how)) !== null)
+                    fail($why . ' (Build options: untick "Install it afterwards".)');
+                $steps[] = Installs::InstallStep($project, $o);
+                $meta['then'] = ['install' => Installs::Then($project, $how)];
+            }
+            json_out(['job' => $jobs->Start("Build {$project['name']}", $steps, $meta)]);
         }
         if (Proc::Which('composer') === null)
             fail('Composer isn\'t installed (see Setup).');
@@ -595,6 +623,41 @@ try
         $argv = $kind === 'install' ? ['composer', 'install', '--no-progress'] : ['composer', 'update', '--no-progress'];
         json_out(['job' => $jobs->Start(($kind === 'install' ? 'Install packages: ' : 'Update packages: ') . $project['name'],
             [['label' => implode(' ', $argv), 'argv' => $argv, 'cwd' => $root], ...Plugins::BuildSteps($project)], ['kind' => 'composer', 'project' => $root])]);
+    }
+
+    // The app installed on this computer from its folder, as xe-market would install it: build, then `--install`
+    // (update = over the old one, data kept; reinstall = the old one purged first); or uninstalled. Refused for an
+    // app xe-market installed (its updates come from there) and for one installed for everyone.
+    if ($method === 'POST' && $path === '/api/projects/install-app')
+    {
+        $b = body();
+        $project = project_at($store, $b['p'] ?? null);
+        $how = (string)($b['how'] ?? '');
+        $state = Installs::State($store, $project) ?? fail('Only a desktop app is installed this way: a website is uploaded to a web server.');
+        if (($why = Installs::Refusal($state, $how)) !== null)
+            fail($why);
+        if ($jobs->Running('build', $project['path']) ?? $jobs->Running('composer', $project['path']))
+            fail('Wait for the job that\'s running in this app to finish.');
+        $then = ['install' => Installs::Then($project, $how)];
+        if ($how === 'uninstall')
+            json_out(['job' => $jobs->Start("Uninstall {$project['name']}", [Installs::UninstallStep($state, false)], ['kind' => 'build', 'project' => $project['path'], 'then' => $then])]);
+        $exe = $tool->Path() ?? fail('Install phpxe-desktop first (Setup).');
+        $o = Projects::Options($store, $project['path'])['build'];
+        if (($o['protect'] !== '' || $o['sign']) && !Signing::Supported($tool->Version($exe)))
+            fail('Protect and Sign need phpxe-desktop ' . Signing::SINCE . ' or newer (Setup can update it), or turn them off in Build options.');
+        if ($o['sign'] && !Signing::Info()['exists'])
+            fail('There\'s no signing key yet: make one in Build options.');
+        if (!$project['installed'])
+            fail($project['prepare'] !== null ? "Make its app folder first: Prepare runs {$project['prepare']}." : 'Install its packages first (composer install).');
+        $argv = Projects::BuildArgv($exe, $project['path'], $o, $project);
+        $steps = array_values(array_filter([
+            Projects::PrepareStep($project),
+            ['label' => 'phpxe-desktop ' . implode(' ', array_slice($argv, 1)), 'argv' => $argv],
+            $how === 'reinstall' ? Installs::UninstallStep($state, true) : null,
+            Installs::InstallStep($project, $o),
+        ]));
+        $titles = ['install' => 'Install', 'update' => 'Update', 'reinstall' => 'Reinstall'];
+        json_out(['job' => $jobs->Start("{$titles[$how]} {$project['name']}", $steps, ['kind' => 'build', 'project' => $project['path'], 'then' => $then])]);
     }
 
     // phpxe / phpxe-desktop: one of `Projects::SourceTasks` as a job.
@@ -694,6 +757,9 @@ try
                 $store->AddProject($real);
             $job['url'] = link_to('/project', ['p' => $real]);
         }
+        // An install from here that worked is remembered (an uninstall forgotten), so the Overview knows it's ours.
+        if ($job['state'] === 'ok' && is_array($job['then']['install'] ?? null))
+            Installs::Remember($store, $job['then']['install'], $job['id']);
         unset($job['steps']);
         json_out($job);
     }

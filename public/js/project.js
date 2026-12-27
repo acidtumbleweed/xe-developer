@@ -50,6 +50,14 @@ async function job(url, body, reloadAfter = true) {
 qs('[data-build]')?.addEventListener('click', () => job('/api/projects/build', { p }));
 qs('[data-doctor]')?.addEventListener('click', () => job('/api/tool/doctor', { p }, false));
 qsa('[data-composer]').forEach((b) => b.addEventListener('click', () => job('/api/projects/' + b.dataset.composer, { p })));
+// Installed on this computer from this folder, as xe-market would install it (the card says what's allowed).
+qsa('[data-install-app]').forEach((b) => b.addEventListener('click', () => {
+  const how = b.dataset.installApp;
+  const name = root.dataset.name;
+  if (how === 'reinstall' && !confirm(`Reinstall ${name} fresh? The installed copy goes first, with its data folder and cache (everything it has saved on this computer), then the new build is installed.`)) return;
+  if (how === 'uninstall' && !confirm(`Uninstall ${name} from this computer? Its data stays (Reinstall is the way to start it fresh).`)) return;
+  job('/api/projects/install-app', { p, how });
+}));
 qs('[data-deploy]')?.addEventListener('click', async (e) => {
   e.target.disabled = true;
   try {

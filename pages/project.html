@@ -90,6 +90,36 @@
                         </div>
                     </section>
 
+                    <if cond="{install}">
+                    <section class="card" data-install-card>
+                        <div class="card-head"><h2>On this computer</h2></div>
+                        <if cond="{install[installed]}">
+                            <p>Installed<if cond="{install[version]}"> <strong>{install[version]}</strong></if> {install[byText]}<if cond="{install[oursWhen]}"> ({install[oursWhen]})</if><if cond="{install[system]}">, for everyone</if>:
+                                <if cond="{install[console]}">the <code>{install[command]}</code> command<else />in your applications menu</if>.</p>
+                            <if cond="{install[market]}">
+                                <p class="muted small">xe-market looks after it: its updates come from there, checked against the publisher's signature, and nothing here
+                                    changes that install. To try the code in this folder, use <strong>▶ Run</strong>.</p>
+                            <elseif cond="{install[system]}" />
+                                <p class="muted small">Installed with sudo, so it isn't changed from here.</p>
+                            <else />
+                                <if cond="{install[changed]}"><p class="note">Changed since: {install[changesText]}.</p></if>
+                                <p class="muted small"><strong>Update</strong> builds it (Build options) and installs the new file over the old one: its data stays.
+                                    <strong>Reinstall</strong> removes the installed copy with its data and cache first, then installs it fresh.</p>
+                                <div class="buttons">
+                                    <button type="button" class="primary" data-install-app="update">Update</button>
+                                    <button type="button" data-install-app="reinstall">Reinstall</button>
+                                    <button type="button" class="link-button danger-text" data-install-app="uninstall">Uninstall</button>
+                                </div>
+                            </if>
+                        <else />
+                            <p>Not installed on this computer yet.</p>
+                            <p class="muted small"><strong>Install</strong> builds it (Build options) and installs the file the way xe-market would, from this folder:
+                                <if cond="{install[console]}">the <code>{install[command]}</code> command<else />your applications menu</if>. No release needed; come back here
+                                to update it after a change or a pull.</p>
+                            <div class="buttons"><button type="button" class="primary" data-install-app="install">Install</button></div>
+                        </if>
+                    </section>
+                    </if>
                     <if cond="{project[site]}">
                     <section class="card">
                         <div class="card-head"><h2>Also a desktop app?</h2></div>
