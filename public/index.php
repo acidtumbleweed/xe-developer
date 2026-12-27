@@ -209,7 +209,7 @@ function install_view(?array $state): ?array
 {
     if ($state === null)
         return null;
-    $by = ['here' => 'from this folder', 'market' => 'from xe-market', 'other' => 'by hand (not from here)'][$state['by']] ?? '';
+    $by = ['here' => 'from this folder', 'market' => 'from xe-market', 'other' => 'by hand (not from here)'][$state['by'] ?? ''] ?? '';
     return $state + [
         'byText' => $by,
         'oursWhen' => $state['ours'] ? date('j M Y, H:i', (int)$state['ours']['at']) . (($state['ours']['commit'] ?? '') !== '' ? ', commit ' . substr($state['ours']['commit'], 0, 7) : '') : '',
