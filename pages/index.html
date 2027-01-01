@@ -59,11 +59,20 @@
                         </li>
                     </foreach>
                 </ul>
-                <details class="help">
-                    <summary>How to install what's missing (Ubuntu, Debian)</summary>
-                    <pre class="copy">sudo apt install php-cli php-sqlite3 php-mbstring php-xml php-zip php-gd php-curl composer git gh</pre>
-                    <p class="muted small">Then press <em>Look again</em> above. On Fedora: <code>sudo dnf install php-cli php-pdo php-mbstring php-xml php-gd composer git</code>.</p>
-                </details>
+                <if cond="{windows}">
+                    <details class="help">
+                        <summary>How to install what's missing (Windows)</summary>
+                        <p class="muted small">PHP and Composer come from phpxe-desktop's installer, in PowerShell:</p>
+                        <pre class="copy">& ([scriptblock]::Create((irm https://raw.githubusercontent.com/acidtumbleweed/phpxe-desktop/main/install.ps1))) -Dev</pre>
+                        <p class="muted small">Git: <code>winget install Git.Git</code>. GitHub CLI: <code>winget install GitHub.cli</code>. Then open a new terminal and press <em>Look again</em> above.</p>
+                    </details>
+                <else />
+                    <details class="help">
+                        <summary>How to install what's missing (Ubuntu, Debian)</summary>
+                        <pre class="copy">sudo apt install php-cli php-sqlite3 php-mbstring php-xml php-zip php-gd php-curl composer git gh</pre>
+                        <p class="muted small">Then press <em>Look again</em> above. On Fedora: <code>sudo dnf install php-cli php-pdo php-mbstring php-xml php-gd composer git</code>.</p>
+                    </details>
+                </if>
             </section>
 
             <section class="card wide">

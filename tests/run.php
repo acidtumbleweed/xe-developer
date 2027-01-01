@@ -1226,6 +1226,18 @@ test('Runtimes: what\'s stored and configured is read from phpxe-desktop\'s own 
     same('static', $list['bundling'][0]['kind']);
     same(true, $list['system'][0]['default'] ?? null);
     same(PHP_VERSION, $list['system'][0]['version']);
+    // The PHP for building when none is on the PATH: the configured default, else a registered one, else a stored
+    // runtime's own (one for this machine).
+    same(PHP_BINARY, Runtimes::DefaultPhp());
+    file_put_contents(Runtimes::UserConfig(), json_encode(['default' => 'gone', 'runtimes' => ['gone' => ['php' => "$tmp/no-such-php"], 'other' => ['php' => PHP_BINARY]]]));
+    same(PHP_BINARY, Runtimes::DefaultPhp());
+    file_put_contents(Runtimes::UserConfig(), '{}');
+    file_put_contents("$dir/runtime.json", json_encode(['version' => '8.3.14', 'kind' => 'static', 'target' => 'x86_64-windows']));
+    same(null, Runtimes::DefaultPhp(), 'a stored runtime for another machine is not this computer\'s PHP');
+    file_put_contents("$dir/runtime.json", json_encode(['version' => '8.3.14', 'kind' => 'static', 'target' => \Phpxe\Desktop\Places::Target()]));
+    same("$dir/bin/php", Runtimes::DefaultPhp());
+    same([Proc::Which('php') ?? "$dir/bin/php"], Proc::AppPhp(), 'the PATH first, else the runtime');
+    file_put_contents(Runtimes::UserConfig(), json_encode(['default' => 'php', 'runtimes' => ['php' => ['php' => PHP_BINARY]]]));
 });
 
 test('Runtimes: downloads only from static-php.dev; imports pick the right way in', function () use ($tmp) {

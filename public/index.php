@@ -256,6 +256,7 @@ try
             'sidebar' => sidebar($store, null, 'home'),
             'tool' => $status + ['short' => $status['path'] ? home_short($status['path']) : ''],
             'requirements' => Tool::Requirements(),
+            'windows' => Places::IsWindows(),
             'apps' => $apps,
             'jobs' => $jobs->List(null, 8),
             'desktop' => $desktop,

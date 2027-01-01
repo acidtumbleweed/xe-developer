@@ -78,6 +78,42 @@ final class Runtimes
         return ['bundling' => $bundling, 'system' => array_values($system), 'default' => $default];
     }
 
+    /**
+     * The PHP phpxe-desktop itself would use on this computer, for anything that needs one when the PATH has none
+     * (Windows: the installer fetches a runtime and registers it, nothing is put on the PATH): the default of
+     * runtimes.json (yours, then everyone's) when its file is there, else any registered one, else a bundling
+     * runtime's own php. Read from the files alone, nothing is started. Null when there's none.
+     */
+    public static function DefaultPhp(): ?string
+    {
+        $known = [];
+        $default = null;
+        foreach ([self::UserConfig(), self::SystemConfig()] as $file)
+        {
+            $c = json_decode((string)@file_get_contents($file), true);
+            if (!is_array($c))
+                continue;
+            if ($default === null && is_string($c['default'] ?? null) && is_file((string)(($c['runtimes'][$c['default']] ?? [])['php'] ?? '')))
+                $default = $c['runtimes'][$c['default']]['php'];
+            foreach ((array)($c['runtimes'] ?? []) as $r)
+                if (is_array($r) && is_string($r['php'] ?? null) && is_file($r['php']))
+                    $known[] = $r['php'];
+        }
+        if ($default !== null)
+            return $default;
+        if ($known)
+            return $known[0];
+        foreach (glob(self::StoreDir() . '/*/runtime.json') ?: [] as $f)
+        {
+            $info = json_decode((string)file_get_contents($f), true);
+            if (is_array($info) && (($info['target'] ?? Places::Target()) === Places::Target()))
+                foreach ([dirname($f) . '/bin/php.exe', dirname($f) . '/bin/php'] as $php)
+                    if (is_file($php))
+                        return $php;
+        }
+        return null;
+    }
+
     /** PHPs on this computer that aren't in the runtime config yet (what `runtime detect` would add), and php on the PATH. */
     public static function Found(array $system): array
     {

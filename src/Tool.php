@@ -122,7 +122,8 @@ final class Tool
         ];
         foreach ($checks as $cmd => [$label, $args, $re, $why])
         {
-            $path = Proc::Which($cmd);
+            // PHP needn't be on the PATH: phpxe-desktop's runtime does (what the Windows installer sets up).
+            $path = Proc::Which($cmd) ?? ($cmd === 'php' ? Runtimes::DefaultPhp() : null);
             $version = null;
             if ($path !== null)
             {

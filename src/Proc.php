@@ -93,10 +93,10 @@ final class Proc
         return [...self::PhpArgv(), '-r', '$argv = array_slice($argv, 1); $_SERVER["argv"] = $argv; require $argv[0];', '--', $file, ...$args];
     }
 
-    /** The php for building your apps: the one on your PATH, else this one. */
+    /** The php for building your apps: the one on your PATH, else phpxe-desktop's runtime, else this one. */
     public static function AppPhp(): array
     {
-        $php = self::Which('php');
+        $php = self::Which('php') ?? Runtimes::DefaultPhp();
         return $php !== null ? [$php] : self::PhpArgv();
     }
 
