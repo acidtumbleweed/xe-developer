@@ -70,7 +70,10 @@ final class Runtimes
             $default = is_string($c['default'] ?? null) ? $c['default'] : $default;
             foreach ((array)($c['runtimes'] ?? []) as $name => $r)
                 if (is_string($name) && is_array($r) && is_string($r['php'] ?? null))
-                    $system[$name] = ['name' => $name, 'php' => $r['php'], 'version' => self::VersionOf($r['php']), 'scope' => $scope, 'exists' => is_file($r['php'])];
+                {
+                    $php = Paths::Plain($r['php']);
+                    $system[$name] = ['name' => $name, 'php' => $php, 'version' => self::VersionOf($php), 'scope' => $scope, 'exists' => is_file($php)];
+                }
         }
         foreach ($system as &$r)
             $r['default'] = $r['name'] === $default;
@@ -93,11 +96,12 @@ final class Runtimes
             $c = json_decode((string)@file_get_contents($file), true);
             if (!is_array($c))
                 continue;
-            if ($default === null && is_string($c['default'] ?? null) && is_file((string)(($c['runtimes'][$c['default']] ?? [])['php'] ?? '')))
-                $default = $c['runtimes'][$c['default']]['php'];
+            $chosen = Paths::Plain((string)(($c['runtimes'][$c['default'] ?? ''] ?? [])['php'] ?? ''));
+            if ($default === null && $chosen !== '' && is_file($chosen))
+                $default = $chosen;
             foreach ((array)($c['runtimes'] ?? []) as $r)
-                if (is_array($r) && is_string($r['php'] ?? null) && is_file($r['php']))
-                    $known[] = $r['php'];
+                if (is_array($r) && is_string($r['php'] ?? null) && is_file(Paths::Plain($r['php'])))
+                    $known[] = Paths::Plain($r['php']);
         }
         if ($default !== null)
             return $default;

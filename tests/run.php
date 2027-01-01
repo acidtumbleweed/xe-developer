@@ -993,6 +993,9 @@ test('GitHub: sources, clone folders and gh\'s messages', function () use ($tmp)
     same('', Paths::Clean('  ', false));
     same('a\\b', Paths::Clean('a\\b', false), 'a backslash is a letter on Linux');
     check(Paths::IsAbsolute(Paths::Home()) && !str_ends_with(Paths::Home(), '/'));
+    same('C:\\dev\\app', Paths::Plain('\\\\?\\C:\\dev\\app'));
+    same('\\\\server\\share\\app', Paths::Plain('\\\\?\\UNC\\server\\share\\app'));
+    same('/home/me/php', Paths::Plain('/home/me/php'));
     check(GitHub::ValidSource('acidtumbleweed/xe-developer'));
     check(GitHub::ValidSource('https://github.com/a/b.git'));
     check(!GitHub::ValidSource('a/b; rm -rf /'));
@@ -1248,6 +1251,10 @@ test('Runtimes: what\'s stored and configured is read from phpxe-desktop\'s own 
     same(PHP_BINARY, Runtimes::DefaultPhp());
     file_put_contents(Runtimes::UserConfig(), json_encode(['default' => 'gone', 'runtimes' => ['gone' => ['php' => "$tmp/no-such-php"], 'other' => ['php' => PHP_BINARY]]]));
     same(PHP_BINARY, Runtimes::DefaultPhp());
+    // An older launcher's `runtime add` stored the path with Windows' verbatim prefix: read as the plain path.
+    file_put_contents(Runtimes::UserConfig(), json_encode(['default' => 'php', 'runtimes' => ['php' => ['php' => '\\\\?\\' . PHP_BINARY]]]));
+    same(PHP_BINARY, Runtimes::DefaultPhp(), 'a verbatim path in runtimes.json');
+    same(PHP_BINARY, Runtimes::List()['system'][0]['php'] ?? null);
     file_put_contents(Runtimes::UserConfig(), '{}');
     file_put_contents("$dir/runtime.json", json_encode(['version' => '8.3.14', 'kind' => 'static', 'target' => 'x86_64-windows']));
     same(null, Runtimes::DefaultPhp(), 'a stored runtime for another machine is not this computer\'s PHP');

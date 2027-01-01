@@ -32,6 +32,18 @@ final class Paths
         return $windows && preg_match('~^[A-Za-z]:$~', $bare) ? "$bare/" : $bare;
     }
 
+    /**
+     * A Windows path without the "verbatim" prefix a canonical path carries there: \\?\C:\x is C:\x, \\?\UNC\s\share
+     * is \\s\share (phpxe-desktop launchers before 0.5.36 wrote runtimes.json's php paths that way; PHP can't open
+     * them). Anything else is returned as it is.
+     */
+    public static function Plain(string $path): string
+    {
+        if (str_starts_with($path, '\\\\?\\UNC\\'))
+            return '\\\\' . substr($path, 8);
+        return str_starts_with($path, '\\\\?\\') ? substr($path, 4) : $path;
+    }
+
     /** Your home folder, written like the other paths here (C:/Users/you on Windows). */
     public static function Home(): string
     {
