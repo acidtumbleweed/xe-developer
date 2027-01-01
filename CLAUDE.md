@@ -19,7 +19,7 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   the terminals stay Linux-only and say so. Our own PHP scripts (bin/job.php, bin/term.php,
   bin/fetch-php.php) start with `Proc::Script($file, ...$args)` (`PhpArgv()` = a bundled PHP's ini, ext dir and libs;
   the built app is packed (build.protect pack), so our code is in a phar that PHP can't start by name: Script()
-  `require`s it from -r); an app's own build commands use `Proc::AppPhp()` (the php on PATH). Never `PHP_BINARY`
+  `require`s it from -r); an app's own build commands use `Proc::AppPhp()` (the php on PATH, else phpxe-desktop's runtime: `Runtimes::DefaultPhp()` reads runtimes.json and the store, which is all a Windows install has). Never `PHP_BINARY`
   directly, never `glob/realpath/chdir` on our own files (they're inside the phar).
 - **Jobs** (`Jobs`, bin/job.php): anything slow is a job (steps = argv or `write`), followed by `watchJob()` in
   ui.js; `kind` + `project` meta stop two at once. A job that should add an app when done: meta `then.add_project`.
