@@ -682,13 +682,54 @@ test('Git: start a repository, commit, branch, diff, discard', function () use (
     Git::Discard($root, 'pages/index.html');
     same("<h1>One</h1>\n", file_get_contents("$root/pages/index.html"));
 
+    // Everything at once: tracked changes back to the last commit (staged ones too), new files only when asked, ignored
+    // files never.
+    file_put_contents("$root/.gitignore", "scratch/\n");
+    Git::Commit($root, 'Ignore scratch', ['.gitignore']);
+    file_put_contents("$root/pages/index.html", "<h1>Three</h1>\n");
+    file_put_contents("$root/pages/extra.html", "extra\n");
+    Git::Run($root, ['add', '--', 'pages/extra.html']);
+    file_put_contents("$root/pages/another.html", "another\n");
+    file_put_contents("$root/pages/gone.html", "gone\n");
+    mkdir("$root/scratch");
+    file_put_contents("$root/scratch/note.txt", "kept\n");
+    // ↶ never touches a file that's in no commit, staged or not; a delete is asked for by name.
+    throws(fn() => Git::Discard($root, 'pages/extra.html'), 'new file');
+    check(is_file("$root/pages/extra.html"), 'a staged new file survives a refused discard');
+    Git::Discard($root, 'pages/gone.html', true);
+    check(!is_file("$root/pages/gone.html"), 'deleted when asked');
+    throws(fn() => Git::Discard($root, '../outside', true));
+    $said = Git::DiscardAll($root, false);
+    same("<h1>One</h1>\n", file_get_contents("$root/pages/index.html"));
+    check(is_file("$root/pages/extra.html") && is_file("$root/pages/another.html"), 'new files stay unless asked: ' . $said);
+    same(['pages/another.html' => 'new', 'pages/extra.html' => 'new'], array_column(Git::Status($root)['files'], 'state', 'path'), 'a staged new file is a new file again');
+    same('Threw away the changes to 1 file and kept 2 new files.', $said);
+    // A conflict ends too: the file is as the last commit left it.
+    Git::Switch($root, 'side', true);
+    file_put_contents("$root/pages/index.html", "<h1>Side</h1>\n");
+    Git::Commit($root, 'Side', null);
+    Git::Switch($root, 'main');
+    file_put_contents("$root/pages/index.html", "<h1>Main</h1>\n");
+    Git::Commit($root, 'Main', ['pages/index.html']);
+    same(1, Git::Run($root, ['merge', 'side'])['code'], 'a conflict');
+    same('conflict', array_column(Git::Status($root)['files'], 'state', 'path')['pages/index.html'] ?? null);
+    $said = Git::DiscardAll($root, false);
+    same("<h1>Main</h1>\n", file_get_contents("$root/pages/index.html"));
+    same([], array_filter(Git::Status($root)['files'], fn($f) => $f['state'] !== 'new'), 'the merge is off: ' . $said);
+    Git::DeleteBranch($root, 'side', true);
+    same('Deleted 2 new files.', Git::DiscardAll($root, true));
+    check(!is_file("$root/pages/extra.html") && !is_file("$root/pages/another.html"), 'new files deleted when asked');
+    check(is_file("$root/scratch/note.txt"), 'ignored files are never touched');
+    same([], Git::Status($root)['files']);
+    check(str_starts_with(Git::DiscardAll($root, true), 'Nothing to throw away'));
+
     Git::Switch($root, 'feature', true);
     same('feature', Git::Status($root)['branch']);
     throws(fn() => Git::Switch($root, 'bad..name', true));
     Git::Switch($root, 'main');
     Git::DeleteBranch($root, 'feature');
     same(['main'], array_column(Git::Branches($root), 'name'));
-    same(['Only the new page', 'First'], array_column(Git::Log($root), 'subject'));
+    same(['Main', 'Ignore scratch', 'Only the new page', 'First'], array_column(Git::Log($root), 'subject'));
 });
 
 test('Git: push steps set up the upstream the first time', function () use ($tmp) {

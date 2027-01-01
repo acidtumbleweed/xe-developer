@@ -84,7 +84,9 @@ function render() {
               <label class="check"><input type="checkbox" value="${esc(f.path)}" checked></label>
               <button type="button" class="git-file-name" data-diff="${esc(f.path)}" title="${esc(f.from ? f.from + ' → ' + f.path : f.path)}">${esc(f.path)}</button>
               <span class="git-state" title="${esc(f.label)}">${esc(f.label)}</span>
-              ${f.state !== 'new' && f.state !== 'conflict' ? `<button type="button" class="icon-button" data-discard="${esc(f.path)}" title="Throw away these changes">↶</button>` : ''}
+              ${f.state === 'conflict' ? '' : f.state === 'new' || f.state === 'added'
+                ? `<button type="button" class="icon-button" data-delete-new="${esc(f.path)}" title="Delete this new file (it isn't in any commit)">🗑</button>`
+                : `<button type="button" class="icon-button" data-discard="${esc(f.path)}" title="Throw away these changes">↶</button>`}
             </li>
             ${openDiff === f.path ? '<li class="git-diff-row"><pre class="git-diff" data-diff-box>Loading…</pre></li>' : ''}`).join('')}
           </ul>
@@ -93,6 +95,8 @@ function render() {
             <div class="buttons">
               <button type="submit" class="primary">Commit</button>
               ${remote ? '<button type="submit" data-and-push>Commit &amp; push</button>' : ''}
+              <span class="spacer"></span>
+              <button type="button" class="danger" data-discard-all title="Every file back to how it was at the last commit">Throw away all changes…</button>
             </div>
           </form>`
         : '<p class="muted">Nothing to commit: everything is saved in Git.</p>'}
@@ -235,6 +239,24 @@ function wire() {
     if (confirm(`Throw away your changes to ${b.dataset.discard}? It goes back to how it was at the last commit.`))
       act('/api/git/discard', { f: b.dataset.discard });
   }));
+  qsa('[data-delete-new]', root).forEach((b) => b.addEventListener('click', () => {
+    if (confirm(`Delete the new file ${b.dataset.deleteNew}? It isn't in any commit, so it can't be brought back.`))
+      act('/api/git/discard', { f: b.dataset.deleteNew, new: 1 });
+  }));
+  qs('[data-discard-all]', root)?.addEventListener('click', () => {
+    const files = status?.files || [];
+    const isNew = (f) => f.state === 'new' || f.state === 'added';
+    const fresh = files.filter(isNew).length;
+    const changed = files.length - fresh;
+    const word = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+    if (changed && !confirm(`Throw away the changes to ${word(changed, 'file')}? They go back to how they were at the last commit. This can't be undone.`)) return;
+    let withNew = false;
+    if (fresh) {
+      withNew = confirm(`${changed ? 'Also delete' : 'Delete'} the ${word(fresh, 'new file')} (${files.filter(isNew).slice(0, 5).map((f) => f.path).join(', ')}${fresh > 5 ? ', …' : ''})?\n\nOK deletes them for good. Cancel keeps them${changed ? ' and only throws away the changes' : ''}.`);
+      if (!changed && !withNew) return;
+    }
+    act('/api/git/discard-all', { new: withNew ? 1 : 0 });
+  });
 
   let andPush = false;
   qs('[data-and-push]', root)?.addEventListener('click', () => { andPush = true; });

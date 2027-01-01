@@ -923,7 +923,7 @@ try
         json_out(['diff' => Git::Diff($project['path'], (string)($_GET['f'] ?? ''))]);
     }
 
-    if ($method === 'POST' && preg_match('~^/api/git/(commit|switch|branch|delete-branch|discard|init|identity|pull|push|fetch|publish)$~', $path, $m))
+    if ($method === 'POST' && preg_match('~^/api/git/(commit|switch|branch|delete-branch|discard|discard-all|init|identity|pull|push|fetch|publish)$~', $path, $m))
     {
         $b = body();
         $project = project_at($store, $b['p'] ?? null);
@@ -949,7 +949,8 @@ try
             'switch' => Git::Switch($root, (string)($b['name'] ?? '')),
             'branch' => Git::Switch($root, (string)($b['name'] ?? ''), true),
             'delete-branch' => Git::DeleteBranch($root, (string)($b['name'] ?? ''), !empty($b['force'])),
-            'discard' => (Git::Discard($root, (string)($b['f'] ?? '')) ?? 'Changes thrown away.'),
+            'discard' => (Git::Discard($root, (string)($b['f'] ?? ''), !empty($b['new'])) ?? (empty($b['new']) ? 'Changes thrown away.' : 'Deleted.')),
+            'discard-all' => Git::DiscardAll($root, !empty($b['new'])),
             'init' => (Git::Init($root) ?? 'It\'s a Git repository now (branch main).'),
             'identity' => (Git::SetIdentity($root, (string)($b['name'] ?? ''), (string)($b['email'] ?? '')) ?? 'Saved for all your repositories.'),
         };

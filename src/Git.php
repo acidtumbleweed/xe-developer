@@ -234,13 +234,53 @@ final class Git
     }
 
     /** Throws away the changes to one file (back to the last commit). */
-    public static function Discard(string $root, string $path): void
+    /**
+     * One file back to how the last commit has it (staged or not). A file that isn't in any commit (new, staged or not)
+     * is never "restored" (restore --source=HEAD would delete it): it's deleted only when asked with $deleteNew.
+     */
+    public static function Discard(string $root, string $path, bool $deleteNew = false): void
     {
         if (Projects::Resolve($root, $path) === null)
             throw new \InvalidArgumentException('That isn\'t in this app.');
-        if (self::Run($root, ['ls-files', '--error-unmatch', '--', $path])['code'] !== 0)
-            throw new \InvalidArgumentException('That\'s a new file: delete it instead (in Edit files).');
+        if (self::Run($root, ['cat-file', '-e', "HEAD:$path"])['code'] !== 0)
+        {
+            if (!$deleteNew)
+                throw new \InvalidArgumentException('That\'s a new file, in no commit yet: delete it instead.');
+            self::Run($root, ['reset', '-q', '--', $path]);
+            self::Must(self::Run($root, ['clean', '-q', '-f', '--', $path]));
+            if (is_file("$root/$path"))
+                throw new \RuntimeException("$path couldn't be deleted.");
+            return;
+        }
         self::Must(self::Run($root, ['restore', '--staged', '--worktree', '--source=HEAD', '--', $path]));
+    }
+
+    /**
+     * Every change since the last commit thrown away at once: tracked files back to HEAD (staged or not, deleted ones
+     * back, conflicts ended); new files too when $newFiles, never ignored ones (vendor/, build/: clean without -x).
+     * Unstaging first then checking out keeps a new file someone only staged as a new file (reset --hard and restore
+     * --source=HEAD delete it). Says what it did.
+     */
+    public static function DiscardAll(string $root, bool $newFiles): string
+    {
+        $files = self::Status($root)['files'] ?? [];
+        if (!$files)
+            return 'Nothing to throw away: everything is as it was at the last commit.';
+        $new = count(array_filter($files, fn($f) => $f['state'] === 'new' || $f['state'] === 'added'));
+        $changed = count($files) - $new;
+        self::Must(self::Run($root, ['reset', '-q', '--', '.']));
+        foreach (['merge', 'cherry-pick', 'revert'] as $going) // one under way is off too (--quit is quiet when there is none)
+            self::Run($root, [$going, '--quit']);
+        if ($changed > 0)
+            self::Must(self::Run($root, ['checkout', '-q', '--', '.']));
+        if ($new > 0 && $newFiles)
+            self::Must(self::Run($root, ['clean', '-q', '-f', '-d']));
+        $said = [];
+        if ($changed > 0)
+            $said[] = "threw away the changes to $changed file" . ($changed === 1 ? '' : 's');
+        if ($new > 0)
+            $said[] = $newFiles ? "deleted $new new file" . ($new === 1 ? '' : 's') : "kept $new new file" . ($new === 1 ? '' : 's');
+        return ucfirst(implode(' and ', $said)) . '.';
     }
 
     public static function Init(string $root): void

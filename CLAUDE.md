@@ -35,7 +35,12 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   `runInTerminal(cmd)` types a command into a new one (GitHub sign-in uses it).
 - **Git** = `Git` (porcelain v2, `ENV` no prompts/pager/colour); pull/push/fetch/publish are jobs (publish =
   `GitHub::PublishSteps`: `gh repo create … --push`, then `gh repo edit --add-topic` `GitHub::TOPIC` with `cwd` = the
-  folder, so every repository made here carries `built-with-phpxe`); commit with ticked files = reset + add of those paths only. The sidebar's marks = `Git::Sync` (GET /api/git/summary, no
+  folder, so every repository made here carries `built-with-phpxe`); commit with ticked files = reset + add of those paths only; ↶ on a file = `Discard` (restore from HEAD; a file in no
+  commit, staged or not (`cat-file -e HEAD:path` fails), is refused: 🗑 = `Discard(..., deleteNew: true)`, since restore
+  --source=HEAD would delete a staged new file as if it were a change), "Throw away all changes…" = `DiscardAll($root,
+  $newFiles)` (reset -- ., merge/cherry-pick/revert --quit, checkout -- ., so a staged new file stays a new file (reset
+  --hard deletes it); new files only when asked (clean -fd, never ignored ones); the page asks twice: the changes, then
+  the new files). The sidebar's marks = `Git::Sync` (GET /api/git/summary, no
   network; also `tag` + `unreleased` = commits since the newest tag), drawn by ui.js `syncLook()`: green ✓ only with nothing to
   commit, push or release (✎ changed, ↑ unpushed, ◆n unreleased, ↓ behind); Fetch all / Pull all = one job (kind `git-all`, `FetchAllSteps`/`PullAllSteps`, pull `--ff-only`) of
   `keep_going` steps (bin/job.php counts a failure and goes on). Tests point HOME at a temp folder: `SetIdentity` writes the GLOBAL
