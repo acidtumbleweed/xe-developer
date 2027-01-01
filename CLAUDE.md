@@ -158,3 +158,6 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
 - Tests: `composer test` (tests/run.php, must stay green). Browser checks: `PHP_CLI_SERVER_WORKERS=4 php -S
   127.0.0.1:8160 -t public` (no router script) + Playwright; a real window: `phpxe-desktop build . -o /tmp/x` then
   xvfb-run + xdotool (answer the install offer first).
+- **The phpxe-desktop PHP library comes from composer.lock**, not from the untracked vendor/ folder: a change that needs newer
+  `php/src` code (`Places`, `Desktop::Start`…) needs `composer update acidtumbleweed/phpxe-desktop` and the lock committed
+  before the release, else the built app throws "Class … not found" while the checkout works.

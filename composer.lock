@@ -76,12 +76,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/acidtumbleweed/phpxe-desktop.git",
-                "reference": "87eabedd9ad18f509ee5ea3b8f9433dc7bc2b05e"
+                "reference": "527ef2c8dbb62818f223f06b30849720e571f600"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/acidtumbleweed/phpxe-desktop/zipball/87eabedd9ad18f509ee5ea3b8f9433dc7bc2b05e",
-                "reference": "87eabedd9ad18f509ee5ea3b8f9433dc7bc2b05e",
+                "url": "https://api.github.com/repos/acidtumbleweed/phpxe-desktop/zipball/527ef2c8dbb62818f223f06b30849720e571f600",
+                "reference": "527ef2c8dbb62818f223f06b30849720e571f600",
                 "shasum": ""
             },
             "require": {
@@ -108,10 +108,10 @@
             ],
             "description": "PHP side of phpxe-desktop: talk to the app's windows and the OS (dialogs, notifications, clipboard, windows) from a phpxe app running as a desktop app.",
             "support": {
-                "source": "https://github.com/acidtumbleweed/phpxe-desktop/tree/v0.5.4",
+                "source": "https://github.com/acidtumbleweed/phpxe-desktop/tree/main",
                 "issues": "https://github.com/acidtumbleweed/phpxe-desktop/issues"
             },
-            "time": "2026-12-07T09:04:57+00:00"
+            "time": "2027-01-01T03:11:15+00:00"
         }
     ],
     "packages-dev": [],
@@ -128,5 +128,5 @@
         "ext-pdo_sqlite": "*"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.6.0"
 }
