@@ -23,11 +23,10 @@ final class Installs
     /** xe-market's id: its settings file is in its data folder. */
     public const MARKET = 'com.acidtumbleweed.xemarket';
 
-    /** Where phpxe-desktop keeps your installs' records (its install.rs: data_dir()/phpxe-desktop/apps/<id>). */
+    /** Where phpxe-desktop keeps your installs' records (its install.rs; `Places::AppsDir`: ~/.local/share/phpxe-desktop/apps, %LOCALAPPDATA%\phpxe-desktop\apps). */
     public static function AppsDir(): string
     {
-        $data = getenv('XDG_DATA_HOME') ?: rtrim((string)getenv('HOME'), '/') . '/.local/share';
-        return "$data/phpxe-desktop/apps";
+        return \Phpxe\Desktop\Places::AppsDir();
     }
 
     /** phpxe-desktop's record of an installed app (yours first, then everyone's), or null. */
@@ -35,14 +34,15 @@ final class Installs
     {
         if (!preg_match('~^[a-z][a-z0-9]*(\.[a-z0-9]+)+$~i', $id))
             return null;
-        foreach ([self::AppsDir() . "/$id/installed.json", "/opt/phpxe-desktop/$id/installed.json"] as $json)
+        $everyone = \Phpxe\Desktop\Places::AppsDir(true);
+        foreach ([self::AppsDir() . "/$id/installed.json", "$everyone/$id/installed.json"] as $json)
         {
             $r = json_decode((string)@file_get_contents($json), true);
             if (is_array($r) && ($r['id'] ?? null) === $id && is_string($r['file'] ?? null))
                 return [
                     'version' => (string)($r['version'] ?? ''),
                     'file' => $r['file'],
-                    'system' => !empty($r['system']) || str_starts_with($json, '/opt/'),
+                    'system' => !empty($r['system']) || str_starts_with($json, $everyone),
                     'kind' => ($r['kind'] ?? 'window') === 'console' ? 'console' : 'window',
                     'command' => is_string($r['command'] ?? null) && $r['command'] !== '' ? $r['command'] : basename($r['file']),
                     'present' => is_file($r['file']),
@@ -54,7 +54,7 @@ final class Installs
     /** Whether xe-market installed this app: it records what came from where (`from`, by id) in its settings. */
     public static function FromMarket(string $id): bool
     {
-        $data = getenv('XDG_DATA_HOME') ?: rtrim((string)getenv('HOME'), '/') . '/.local/share';
+        $data = \Phpxe\Desktop\Places::DataRoot();
         $s = json_decode((string)@file_get_contents("$data/" . self::MARKET . '/settings.json'), true);
         return is_array($s) && is_array($s['from'] ?? null) && isset($s['from'][$id]);
     }
@@ -121,7 +121,7 @@ final class Installs
         if ($state['by'] === 'market')
             return 'This app is installed from xe-market, so its updates come from there (it checks the publisher\'s signature too). Nothing here changes that install: to try the code in this folder, use ▶ Run.';
         if ($state['installed'] && $state['system'])
-            return 'This app is installed for everyone on this computer (sudo): it isn\'t changed from here.';
+            return 'This app is installed for everyone on this computer (' . (\Phpxe\Desktop\Places::IsWindows() ? 'as administrator' : 'sudo') . '): it isn\'t changed from here.';
         if ($how === 'install' && $state['installed'])
             return 'It\'s installed already: Update (keeps its data) or Reinstall (starts it fresh).';
         if ($how !== 'install' && !$state['installed'])

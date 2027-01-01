@@ -8,7 +8,15 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   Store. Never run a shell with user text: programs are argv lists (`Proc::Run`, job steps). The terminal is the one
   place people type commands, and it's their own shell.
 - **Programs**: `Proc::Env()` = the environment for anything of the user's (PHPXE_* and the bundled PHP's
-  `LD_LIBRARY_PATH`/empty `PHP_INI_SCAN_DIR` removed). Our own PHP scripts (bin/job.php, bin/term.php,
+  `LD_LIBRARY_PATH`/empty `PHP_INI_SCAN_DIR` removed; PATH joined with `PATH_SEPARATOR`, on Windows with phpxe-desktop's
+  bin folder). **Both systems**: every folder of phpxe-desktop's comes from `Phpxe\Desktop\Places` (`Installs::AppsDir`,
+  `Runtimes::StoreDir/UserConfig/SystemConfig`, `Signing::KeyFile`, `Deploy::Find`, `{home}`); `Proc::Which` knows
+  .exe/.cmd/.bat and `Places::Runs`; `Proc::Detach` starts what must outlive the request (jobs' runner, xe-deploy: setsid
+  on Linux, `Desktop::Start` inside the app on Windows, since a program PHP starts itself dies with the app there);
+  `Proc::Run` reads pipes without select() on Windows and `RunMany` runs one after the other; `Jobs::Alive/Kill` =
+  /proc + `kill -- -pid` or tasklist + `taskkill /T`; `Tool::IsSystem` = /usr/ or Program Files, `InstallSteps` runs
+  install.ps1 with PowerShell; static-php.dev downloads (`StaticBuilds/DownloadSteps`, bin/fetch-php.php: tar, ldd) and
+  the terminals stay Linux-only and say so. Our own PHP scripts (bin/job.php, bin/term.php,
   bin/fetch-php.php) start with `Proc::Script($file, ...$args)` (`PhpArgv()` = a bundled PHP's ini, ext dir and libs;
   the built app is packed (build.protect pack), so our code is in a phar that PHP can't start by name: Script()
   `require`s it from -r); an app's own build commands use `Proc::AppPhp()` (the php on PATH). Never `PHP_BINARY`

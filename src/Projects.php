@@ -293,7 +293,7 @@ final class Projects
         return [
             '{project}' => $project['app'] ?? $project['path'],
             '{local}' => rtrim($project['path'], '/') . '/' . self::WEB_LOCAL,
-            '{home}' => rtrim((string)getenv('HOME'), '/'),
+            '{home}' => \Phpxe\Desktop\Places::Home(),
             '{port}' => (string)$port,
         ];
     }

@@ -22,13 +22,9 @@ final class Deploy
     {
         if (self::$program !== null)
             return self::$program;
-        $data = getenv('XDG_DATA_HOME') ?: rtrim((string)getenv('HOME'), '/') . '/.local/share';
-        foreach (["$data/phpxe-desktop/apps/" . self::ID, '/opt/phpxe-desktop/' . self::ID] as $dir)
-        {
-            $r = json_decode((string)@file_get_contents("$dir/installed.json"), true);
-            if (is_string($r['file'] ?? null) && is_file($r['file']) && is_executable($r['file']))
-                return $r['file'];
-        }
+        $r = \Phpxe\Desktop\Places::Installed(self::ID);
+        if ($r !== null && \Phpxe\Desktop\Places::Runs($r['file']))
+            return $r['file'];
         return Proc::Which('xe-deploy');
     }
 
@@ -41,13 +37,6 @@ final class Deploy
         $argv = [$program, $folder];
         if (self::$starter)
             return (self::$starter)($argv);
-        $setsid = Proc::Which('setsid');
-        $null = ['file', '/dev/null', 'r'];
-        $p = @proc_open($setsid ? [$setsid, '-f', ...$argv] : $argv, [0 => $null, 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, $folder, Proc::Env());
-        if (!is_resource($p))
-            return false;
-        if ($setsid)
-            proc_close($p);
-        return true;
+        return Proc::Detach($argv, $folder);
     }
 }

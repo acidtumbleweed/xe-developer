@@ -4,8 +4,9 @@ namespace XeDeveloper;
 
 /**
  * Longer work (composer, building an app, running one, downloading phpxe-desktop) as background jobs: a JSON spec
- * in <data>/jobs, run by bin/job.php in its own session (setsid), so it outlives the request that started it and can
- * be stopped as a whole (its process group). The page follows <id>.log; <id>.exit holds how it ended.
+ * in <data>/jobs, run by bin/job.php on its own (`Proc::Detach`: its own session on Linux, started by the launcher on
+ * Windows), so it outlives the request that started it and can be stopped as a whole (its process group; the process
+ * tree on Windows). The page follows <id>.log; <id>.exit holds how it ended.
  *
  * A job is a list of steps (argument lists, never shell strings); the first that fails ends it.
  */
@@ -35,14 +36,8 @@ final class Jobs
         file_put_contents("$this->dir/$id.json", json_encode($spec, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
         touch("$this->dir/$id.log");
         $runner = dirname(__DIR__) . '/bin/job.php';
-        $setsid = Proc::Which('setsid');
-        $argv = $setsid ? [$setsid, '-f', ...Proc::Script($runner, "$this->dir/$id.json")] : Proc::Script($runner, "$this->dir/$id.json");
-        $io = [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', "$this->dir/$id.log", 'a']];
-        $p = proc_open($argv, $io, $pipes, null, Proc::Env());
-        if (!is_resource($p))
+        if (!Proc::Detach(Proc::Script($runner, "$this->dir/$id.json"), null, "$this->dir/$id.log"))
             throw new \RuntimeException('The job couldn\'t start.');
-        if ($setsid)
-            proc_close($p);       // setsid -f has already handed it on
         $this->Prune();
         return $id;
     }
@@ -111,11 +106,11 @@ final class Jobs
         if ($pid > 1)
         {
             // The whole group: the runner and everything it started (setsid made it the group's leader).
-            Proc::Run(['kill', '-TERM', '--', "-$pid"], null, 5);
+            self::Kill($pid, 'TERM');
             for ($i = 0; $i < 30 && self::Alive($pid); $i++)
                 usleep(100000);
             if (self::Alive($pid))
-                Proc::Run(['kill', '-KILL', '--', "-$pid"], null, 5);
+                self::Kill($pid, 'KILL');
         }
         if (!is_file("$this->dir/$id.exit"))
             file_put_contents("$this->dir/$id.exit", json_encode(['state' => 'stopped', 'code' => null, 'at' => time()]));
@@ -125,11 +120,29 @@ final class Jobs
 
     public static function Alive(int $pid): bool
     {
+        if (\Phpxe\Desktop\Places::IsWindows())
+        {
+            // tasklist prints a CSV row for the process, or a line saying nothing matched.
+            $r = Proc::Run(['tasklist', '/FI', "PID eq $pid", '/NH', '/FO', 'CSV'], null, 10);
+            return str_contains($r['out'], "\"$pid\"");
+        }
         if (!is_dir("/proc/$pid"))
             return false;
         $stat = (string)@file_get_contents("/proc/$pid/stat");
         // A zombie (Z) has finished.
         return !preg_match('/^\d+ \(.*\) Z/s', $stat);
+    }
+
+    /**
+     * Ends a process with everything it started: on Linux the signal to its process group (it leads one: Detach), on
+     * Windows taskkill of its tree (which knows no signals: TERM and KILL both end it at once).
+     */
+    public static function Kill(int $pid, string $signal): void
+    {
+        if (\Phpxe\Desktop\Places::IsWindows())
+            Proc::Run(['taskkill', '/PID', (string)$pid, '/T', '/F'], null, 10);
+        else
+            Proc::Run(['kill', "-$signal", '--', "-$pid"], null, 5);
     }
 
     private function Prune(): void

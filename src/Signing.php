@@ -14,8 +14,7 @@ final class Signing
 
     public static function KeyFile(): string
     {
-        $config = getenv('XDG_CONFIG_HOME') ?: (getenv('HOME') ?: '/tmp') . '/.config';
-        return rtrim($config, '/') . '/phpxe-desktop/signing.key';
+        return \Phpxe\Desktop\Places::ToolConfig() . '/signing.key';
     }
 
     /** ['key' => path, 'exists' => bool, 'public' => hex|null]. */

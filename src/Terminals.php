@@ -24,6 +24,8 @@ final class Terminals
     {
         if (!is_dir($cwd))
             throw new \InvalidArgumentException("$cwd isn't there.");
+        if (\Phpxe\Desktop\Places::IsWindows())
+            throw new \RuntimeException('The built-in terminal isn\'t available on Windows yet: use a PowerShell window.');
         if (Proc::Which('script') === null)
             throw new \RuntimeException('The terminal needs the script command (util-linux).');
         if (count(array_filter($this->List(), fn($t) => $t['alive'])) >= self::MAX_OPEN)
@@ -153,11 +155,11 @@ final class Terminals
         $pid = (int)@file_get_contents("$this->dir/$id.pid");
         if ($pid > 1 && Jobs::Alive($pid))
         {
-            Proc::Run(['kill', '-HUP', '--', "-$pid"], null, 5);
+            Jobs::Kill($pid, 'HUP');
             for ($i = 0; $i < 20 && Jobs::Alive($pid); $i++)
                 usleep(50000);
             if (Jobs::Alive($pid))
-                Proc::Run(['kill', '-KILL', '--', "-$pid"], null, 5);
+                Jobs::Kill($pid, 'KILL');
         }
         foreach (['json', 'out', 'in', 'pid', 'pts', 'trim', 'exit', 'err'] as $ext)
             @unlink("$this->dir/$id.$ext");

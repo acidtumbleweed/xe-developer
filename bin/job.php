@@ -47,7 +47,7 @@ foreach ($steps as $i => $step)
         $finish(['code' => 1, 'step' => $i]);
         exit(1);
     }
-    $io = [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']];
+    $io = [0 => ['file', DIRECTORY_SEPARATOR === '\\' ? 'NUL' : '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']];
     $p = @proc_open($step['argv'], $io, $pipes, $cwd, $spec['env'] ?? null);
     if (!is_resource($p))
     {

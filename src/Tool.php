@@ -2,6 +2,8 @@
 
 namespace XeDeveloper;
 
+use Phpxe\Desktop\Places;
+
 /**
  * phpxe-desktop itself, and the other programs making apps needs: where they are, which version, whether a newer
  * phpxe-desktop is out (GitHub's latest release, asked at most once an hour), and the jobs that install or update it.
@@ -10,6 +12,7 @@ final class Tool
 {
     public const REPO = 'acidtumbleweed/phpxe-desktop';
     public const INSTALLER = 'https://raw.githubusercontent.com/' . self::REPO . '/main/install.sh';
+    public const INSTALLER_WINDOWS = 'https://raw.githubusercontent.com/' . self::REPO . '/main/install.ps1';
     public const RELEASES = 'https://api.github.com/repos/' . self::REPO . '/releases/latest';
     public const CHECK_EVERY = 3600;
 
@@ -20,13 +23,19 @@ final class Tool
     {
     }
 
-    /** The phpxe-desktop command: env XEDEV_PHPXE_DESKTOP, else the PATH (with ~/.local/bin). */
+    /** The phpxe-desktop command: env XEDEV_PHPXE_DESKTOP, else the PATH (with ~/.local/bin; phpxe-desktop's bin on Windows). */
     public function Path(): ?string
     {
         $forced = getenv('XEDEV_PHPXE_DESKTOP');
         if ($forced !== false && $forced !== '')
-            return is_file($forced) && is_executable($forced) ? $forced : null;
+            return Places::Runs($forced) ? $forced : null;
         return Proc::Which('phpxe-desktop');
+    }
+
+    /** Whether $path is an install for everyone (/usr/…; Program Files on Windows): updated as root/administrator, not from here. */
+    public static function IsSystem(string $path): bool
+    {
+        return Places::IsWindows() ? str_starts_with(strtolower($path), strtolower(Places::BinDir(true))) : str_starts_with($path, '/usr/');
     }
 
     /** "0.2.1", or null when it isn't installed (or doesn't answer). */
@@ -97,7 +106,7 @@ final class Tool
             'version' => $version,
             'latest' => $latest,
             'updateAvailable' => $newer,
-            'system' => $path !== null && str_starts_with($path, '/usr/'),
+            'system' => $path !== null && self::IsSystem($path),
         ];
     }
 
@@ -125,25 +134,32 @@ final class Tool
         return $out;
     }
 
-    /** Steps for a job that downloads install.sh and runs it (it installs into ~/.local/bin). */
+    /**
+     * Steps for a job that downloads the installer and runs it: install.sh with bash (it installs into ~/.local/bin),
+     * install.ps1 with PowerShell on Windows (%LOCALAPPDATA%\phpxe-desktop\bin).
+     */
     public function InstallSteps(string $tmpDir): array
     {
-        $script = self::Fetch(self::INSTALLER);
-        if ($script === null || !str_starts_with($script, '#!'))
-            $script = self::Gh(['api', '-H', 'Accept: application/vnd.github.raw', 'repos/' . self::REPO . '/contents/install.sh']);
-        if ($script === null || !str_starts_with($script, '#!'))
+        $windows = Places::IsWindows();
+        $name = $windows ? 'install.ps1' : 'install.sh';
+        $looksRight = fn(?string $s) => $s !== null && ($windows ? str_contains($s, 'phpxe-desktop') : str_starts_with($s, '#!'));
+        $script = self::Fetch($windows ? self::INSTALLER_WINDOWS : self::INSTALLER);
+        if (!$looksRight($script))
+            $script = self::Gh(['api', '-H', 'Accept: application/vnd.github.raw', 'repos/' . self::REPO . "/contents/$name"]);
+        if (!$looksRight($script))
             throw new \RuntimeException('The installer couldn\'t be downloaded from GitHub.');
         @mkdir($tmpDir, 0775, true);
-        $file = "$tmpDir/install-phpxe-desktop.sh";
+        $file = "$tmpDir/install-phpxe-desktop." . ($windows ? 'ps1' : 'sh');
         file_put_contents($file, $script);
-        return [['label' => 'Install phpxe-desktop (install.sh from GitHub)', 'argv' => ['bash', $file]]];
+        $argv = $windows ? ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $file] : ['bash', $file];
+        return [['label' => "Install phpxe-desktop ($name from GitHub)", 'argv' => $argv]];
     }
 
     public function UpdateSteps(bool $force = false): array
     {
         $path = $this->Path() ?? throw new \RuntimeException('phpxe-desktop isn\'t installed yet.');
-        if (str_starts_with($path, '/usr/'))
-            throw new \RuntimeException("phpxe-desktop is installed for everyone ($path): update it in a terminal with sudo phpxe-desktop update.");
+        if (self::IsSystem($path))
+            throw new \RuntimeException("phpxe-desktop is installed for everyone ($path): update it " . (Places::IsWindows() ? 'in a PowerShell window run as administrator with phpxe-desktop update.' : 'in a terminal with sudo phpxe-desktop update.'));
         return [['label' => 'phpxe-desktop update', 'argv' => array_values(array_filter([$path, 'update', $force ? '--force' : null]))]];
     }
 

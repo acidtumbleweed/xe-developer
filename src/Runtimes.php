@@ -2,6 +2,8 @@
 
 namespace XeDeveloper;
 
+use Phpxe\Desktop\Places;
+
 /**
  * The PHPs phpxe-desktop can use (`phpxe-desktop runtime …`): ones to **bundle** inside built apps (folders with
  * bin/php + runtime.json in ~/.local/share/phpxe-desktop/runtimes) and this computer's PHPs that apps built with
@@ -20,17 +22,21 @@ final class Runtimes
 
     public static function StoreDir(): string
     {
-        $data = getenv('XDG_DATA_HOME') ?: rtrim((string)getenv('HOME'), '/') . '/.local/share';
-        return "$data/phpxe-desktop/runtimes";
+        return Places::RuntimeStore();
     }
 
     public static function UserConfig(): string
     {
-        $config = getenv('XDG_CONFIG_HOME') ?: rtrim((string)getenv('HOME'), '/') . '/.config';
-        return "$config/phpxe-desktop/runtimes.json";
+        return Places::ToolConfig() . '/runtimes.json';
     }
 
     public const SYSTEM_CONFIG = '/etc/phpxe-desktop/runtimes.json';
+
+    /** Everyone's runtimes.json: /etc/phpxe-desktop, %ProgramData%\phpxe-desktop on Windows. */
+    public static function SystemConfig(): string
+    {
+        return Places::SystemConfig() . '/runtimes.json';
+    }
 
     /** ['bundling' => [name, version, kind, target, extensions, size, path], 'system' => [name, php, version, default, scope], 'default'] */
     public static function List(): array
@@ -56,7 +62,7 @@ final class Runtimes
 
         $system = [];
         $default = null;
-        foreach ([self::SYSTEM_CONFIG => 'everyone', self::UserConfig() => 'you'] as $file => $scope)
+        foreach ([self::SystemConfig() => 'everyone', self::UserConfig() => 'you'] as $file => $scope)
         {
             $c = json_decode((string)@file_get_contents($file), true);
             if (!is_array($c))
@@ -80,13 +86,17 @@ final class Runtimes
             if (($real = realpath($r['php'])) !== false)
                 $known[$real] = true;
         $out = [];
-        foreach (['/usr/bin', '/usr/local/bin', '/opt/homebrew/bin', '/usr/local/php/bin'] as $dir)
+        // Windows has no usual folders for PHP: the one on the PATH, if any.
+        $dirs = Places::IsWindows() ? [] : ['/usr/bin', '/usr/local/bin', '/opt/homebrew/bin', '/usr/local/php/bin'];
+        foreach ($dirs as $dir)
             foreach (glob("$dir/php*") ?: [] as $p)
             {
                 if (!preg_match('~^php(\d+(\.\d+)*)?$~', basename($p)) || ($real = realpath($p)) === false || isset($out[$real]) || !is_executable($real))
                     continue;
                 $out[$real] = ['php' => $p, 'version' => self::VersionOf($p), 'known' => isset($known[$real])];
             }
+        if (Places::IsWindows() && ($p = Proc::Which('php')) !== null && ($real = realpath($p)) !== false && !isset($out[$real]))
+            $out[$real] = ['php' => $p, 'version' => self::VersionOf($p), 'known' => isset($known[$real])];
         return array_values(array_filter($out, fn($r) => $r['version'] !== ''));
     }
 
@@ -108,10 +118,14 @@ final class Runtimes
 
     /**
      * Static PHP builds static-php.dev offers for this machine, newest patch of each minor version:
-     * [['version', 'url', 'file']], newest first. $listing is the folder's index page (fetched when null).
+     * [['version', 'url', 'file']], newest first. $listing is the folder's index page (fetched when null). Linux only:
+     * the download is wrapped by bin/fetch-php.php (tar, ldd), which Windows lacks; there `runtime fetch`
+     * (phpxe-desktop's own Windows builds) is the way.
      */
     public static function StaticBuilds(?string $listing = null, ?string $arch = null): array
     {
+        if ($arch === null && Places::IsWindows())
+            return [];
         $arch ??= self::Arch();
         $listing ??= Tool::Fetch(self::STATIC_PHP) ?? '';
         $best = [];
@@ -129,8 +143,7 @@ final class Runtimes
 
     public static function Arch(): string
     {
-        $m = php_uname('m');
-        return match ($m) { 'arm64' => 'aarch64', 'amd64' => 'x86_64', default => $m };
+        return Places::Arch();
     }
 
     // region job steps
@@ -142,7 +155,7 @@ final class Runtimes
 
     public static function PackSteps(string $exe, string $php, string $name): array
     {
-        if (!str_starts_with($php, '/') || !is_file($php))
+        if (!self::IsAbsolute($php) || !is_file($php))
             throw new \InvalidArgumentException('Choose a php program on this computer.');
         $argv = [$exe, 'runtime', 'pack', $php];
         if ($name !== '')
@@ -161,9 +174,11 @@ final class Runtimes
         return [['label' => "phpxe-desktop runtime fetch $minor", 'argv' => [$exe, 'runtime', 'fetch', $minor]]];
     }
 
-    /** Download a static-php.dev build, make it a runtime folder, import it. */
+    /** Download a static-php.dev build, make it a runtime folder, import it (Linux: see StaticBuilds). */
     public static function DownloadSteps(string $exe, string $url, string $tmp): array
     {
+        if (Places::IsWindows())
+            throw new \InvalidArgumentException('On Windows, download PHP with Fetch (phpxe-desktop\'s own builds).');
         if (!str_starts_with($url, self::STATIC_PHP) || !preg_match('~/php-(\d+\.\d+\.\d+)-cli-linux-[\w]+\.tar\.gz$~', $url, $m))
             throw new \InvalidArgumentException('That isn\'t one of static-php.dev\'s PHP builds.');
         $dir = $tmp . '/php-' . $m[1] . '-' . bin2hex(random_bytes(4));
@@ -177,7 +192,7 @@ final class Runtimes
     /** A runtime .tar.gz or folder, or a php program (packed when it isn't static). */
     public static function ImportSteps(string $exe, string $source, string $name, string $tmp): array
     {
-        if (!str_starts_with($source, '/') || !file_exists($source))
+        if (!self::IsAbsolute($source) || !file_exists($source))
             throw new \InvalidArgumentException('Choose the file (or folder) on this computer.');
         if ($name !== '' && !self::ValidName($name))
             throw new \InvalidArgumentException('A name is letters, digits, . - and _.');
@@ -188,6 +203,8 @@ final class Runtimes
             // A runtime (has runtime.json), or static-php.dev's tarball / a bare folder with a php inside: wrap it first.
             if (is_dir($source) ? self::HasRuntimeJson($source) : self::TarHasRuntimeJson($source))
                 return [['label' => "Import $base", 'argv' => [$exe, 'runtime', 'import', $source, ...$named]]];
+            if (Places::IsWindows())
+                throw new \InvalidArgumentException('On Windows, import a runtime (a folder or .tar.gz with runtime.json), or pack a php program.');
             $dir = $tmp . '/import-' . bin2hex(random_bytes(4));
             return [
                 ['label' => "Make $base a runtime", 'argv' => Proc::Script(dirname(__DIR__) . '/bin/fetch-php.php', $source, $dir)],
@@ -195,9 +212,9 @@ final class Runtimes
                 ['label' => 'Tidy up', 'argv' => ['rm', '-rf', '--', $dir]],
             ];
         }
-        if (is_file($source) && is_executable($source))
+        if (Places::Runs($source))
         {
-            if (self::IsStatic($source))
+            if (!Places::IsWindows() && self::IsStatic($source))
             {
                 $dir = $tmp . '/import-' . bin2hex(random_bytes(4));
                 return [
@@ -231,6 +248,12 @@ final class Runtimes
     {
         $r = Proc::Run(['ldd', $file], null, 10);
         return str_contains($r['out'], 'not a dynamic executable') || str_contains($r['out'], 'statically linked');
+    }
+
+    /** A path from the root of a drive: /… on Linux, C:\… or \\server\… on Windows too. */
+    public static function IsAbsolute(string $path): bool
+    {
+        return str_starts_with($path, '/') || Places::IsWindows() && (bool)preg_match('~^([A-Za-z]:[\\/]|\\\\)~', $path);
     }
 
     private static function HasRuntimeJson(string $dir): bool

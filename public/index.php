@@ -16,6 +16,7 @@
 use Acidtumbleweed\Phpxe\Assembly\AssemblyLoader;
 use Acidtumbleweed\Phpxe\Assembly\Pipeline\Import\PhpImporter;
 use Phpxe\Desktop\Desktop;
+use Phpxe\Desktop\Places;
 use XeDeveloper\Activity;
 use XeDeveloper\AiError;
 use XeDeveloper\Assistant;
@@ -91,7 +92,7 @@ function link_to(string $route, array $query = []): string
 
 function home_short(string $path): string
 {
-    $home = rtrim((string)getenv('HOME'), '/');
+    $home = Places::Home();
     return $home !== '' && str_starts_with($path, "$home/") ? '~/' . substr($path, strlen($home) + 1) : $path;
 }
 
@@ -266,7 +267,7 @@ try
         $templates = [];
         foreach (Projects::TEMPLATES as $key => $t)
             $templates[] = $t + ['key' => $key, 'checked' => $key === 'hello'];
-        $base = $store->Get('new_parent') ?: rtrim((string)getenv('HOME'), '/') . '/Projects';
+        $base = $store->Get('new_parent') ?: Places::Home() . '/Projects';
         page('new', [
             'sidebar' => sidebar($store, null, 'new'),
             'templates' => $templates,
@@ -303,11 +304,11 @@ try
             'sidebar' => sidebar($store, null, 'github'),
             'sources' => $sources,
             'account' => GitHub::Account($store, true),
-            'parent' => $store->Get('new_parent') ?: rtrim((string)getenv('HOME'), '/') . '/Projects',
+            'parent' => $store->Get('new_parent') ?: Places::Home() . '/Projects',
             'signIn' => GitHub::SIGN_IN,
             'signOut' => GitHub::SIGN_OUT,
             'git' => Git::Available(),
-            'home' => rtrim((string)getenv('HOME'), '/'),
+            'home' => Places::Home(),
         ]);
     }
 
@@ -834,7 +835,7 @@ try
     {
         $b = body();
         $project = ($b['p'] ?? '') !== '' ? project_at($store, $b['p']) : null;
-        $cwd = $project['path'] ?? rtrim((string)getenv('HOME'), '/');
+        $cwd = $project['path'] ?? Places::Home();
         $n = count($terms->List($project['path'] ?? '')) + 1;
         json_out($terms->Start($cwd, basename(Terminals::Shell()) . ($n > 1 ? " $n" : ''), $project['path'] ?? '', (int)($b['cols'] ?? 100), (int)($b['rows'] ?? 30)));
     }

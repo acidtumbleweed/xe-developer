@@ -15,7 +15,8 @@ It's a phpxe-desktop app itself (PHP + phpxe templates + plain JavaScript, no bu
 
 ## Get it
 
-Download `xe-developer-linux-x86_64` from the latest release, `chmod +x` it and run it. Or from the source:
+Download `xe-developer-linux-x86_64` from the latest release, `chmod +x` it and run it (Windows: `xe-developer-windows-x86_64.exe`,
+once phpxe-desktop's install.ps1 has set the tool up). Or from the source:
 
 ```bash
 gh repo clone acidtumbleweed/xe-developer ~/xe-developer
@@ -136,8 +137,13 @@ app, no release needed. After you change it or pull, the card says what changed 
 changes, another version in the manifest): **Update** installs a new build over the old one and keeps its data,
 **Reinstall** removes the installed copy with its data and cache first and installs it fresh, **Uninstall** takes it off
 (its data stays). An app that xe-market installed is left to xe-market, which checks the publisher's signature and brings
-its updates: the card says so, and **▶ Run** is how to try the folder's code. An app installed for everyone (sudo) isn't
-changed from here either. Build options' "Install it afterwards" is the same install, under the same rules.
+its updates: the card says so, and **▶ Run** is how to try the folder's code. An app installed for everyone (sudo; as
+administrator on Windows) isn't changed from here either. Build options' "Install it afterwards" is the same install,
+under the same rules.
+
+On Windows the same app works with these differences: the built-in terminal isn't available yet (use a PowerShell
+window), PHP downloads come from phpxe-desktop's own builds (Fetch; static-php.dev's tarballs are Linux), and jobs are
+started by phpxe-desktop itself so they outlive the window.
 
 ### Command-line apps
 
