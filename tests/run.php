@@ -111,6 +111,17 @@ test('Proc::Split keeps quoted words together', function () {
     same(['echo', 'a b', "c'd"], Proc::Split("echo 'a b' \"c'd\""));
 });
 
+test('Proc::Which searches the path it is given; Env() never searches through itself', function () use ($tmp) {
+    same(null, Proc::Which('php', ''), 'nowhere to look');
+    same(null, Proc::Which('php', "$tmp/empty-bin"));
+    same(PHP_BINARY, Proc::Which(basename(PHP_BINARY), "$tmp/empty-bin" . PATH_SEPARATOR . dirname(PHP_BINARY)));
+    // Env() looks for php on the list it has built, never through Which()'s default (which builds Env(): on Windows
+    // with no php on the PATH the two called each other until the memory ran out).
+    $code = file_get_contents(__DIR__ . '/../src/Proc.php');
+    $env = substr($code, strpos($code, 'function Env('), strpos($code, 'function BundledRuntime(') - strpos($code, 'function Env('));
+    check(!preg_match('~Which\(\'php\'\)~', $env), 'Env() calls Which with a path');
+});
+
 test('Proc::Env drops the launcher\'s PHPXE_ variables', function () {
     putenv('PHPXE_TOKEN=secret');
     check(!isset(Proc::Env()['PHPXE_TOKEN']), 'PHPXE_TOKEN leaked');

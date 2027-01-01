@@ -38,7 +38,8 @@ final class Proc
                 $path[] = $dir;
         // A Windows install has no php on the PATH (the installer registers a runtime instead): what a project's
         // commands call as `php` (composer test, Composer's .bat proxies) is the registered PHP, else this app's own.
-        if (Places::IsWindows() && self::Which('php') === null)
+        // (Searched on the list built so far: Which() without a path would build this environment again, without end.)
+        if (Places::IsWindows() && self::Which('php', implode(PATH_SEPARATOR, $path)) === null)
             $path[] = dirname(Runtimes::DefaultPhp() ?? PHP_BINARY);
         $env[$pathKey] = implode(PATH_SEPARATOR, $path);
         // Inside a built xe-developer, the launcher set these for the bundled PHP: your shells and builds get your own.
@@ -105,12 +106,16 @@ final class Proc
     }
 
     /** The full path of a program on the PATH above (on Windows also as .exe, .cmd or .bat), or null. */
-    public static function Which(string $name): ?string
+    /** The program's file on $path (PATH_SEPARATOR-joined; default: the PATH Env() gives programs), else null. */
+    public static function Which(string $name, ?string $path = null): ?string
     {
         if (str_contains($name, '/') || str_contains($name, '\\'))
             return Places::Runs($name) ? $name : null;
-        $env = self::Env();
-        $path = $env['PATH'] ?? $env['Path'] ?? '';
+        if ($path === null)
+        {
+            $env = self::Env();
+            $path = $env['PATH'] ?? $env['Path'] ?? '';
+        }
         $names = Places::IsWindows() && !preg_match('~\.(exe|cmd|bat)$~i', $name) ? ["$name.exe", "$name.cmd", "$name.bat"] : [$name];
         foreach (explode(PATH_SEPARATOR, $path) as $dir)
             foreach ($names as $n)
