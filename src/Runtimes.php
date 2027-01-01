@@ -286,10 +286,10 @@ final class Runtimes
         return str_contains($r['out'], 'not a dynamic executable') || str_contains($r['out'], 'statically linked');
     }
 
-    /** A path from the root of a drive: /… on Linux, C:\… or \\server\… on Windows too. */
+    /** A path from the root of a drive: /… on Linux, C:\… or \\server\… on Windows too (Paths::IsAbsolute). */
     public static function IsAbsolute(string $path): bool
     {
-        return str_starts_with($path, '/') || Places::IsWindows() && (bool)preg_match('~^([A-Za-z]:[\\/]|\\\\)~', $path);
+        return Paths::IsAbsolute($path);
     }
 
     private static function HasRuntimeJson(string $dir): bool

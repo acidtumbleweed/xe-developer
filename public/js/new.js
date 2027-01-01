@@ -1,5 +1,5 @@
 // New app or site: a template, a name, an id (apps only) and a folder; then the job that makes it, and its page.
-import { api, toast, watchJob, pickFolder, qs, qsa, truthy } from './ui.js';
+import { api, toast, watchJob, pickFolder, qs, qsa, truthy, joinPath } from './ui.js';
 
 const form = qs('[data-new-form]');
 const nameIn = form.elements.name;
@@ -17,7 +17,7 @@ function update() {
   const s = slug(nameIn.value);
   if (!idTouched) idIn.value = 'com.example.' + s.replace(/-/g, '');
   if (!folderTouched) folderIn.value = s;
-  full.textContent = 'It goes in ' + parentIn.value.replace(/\/+$/, '') + '/' + folderIn.value;
+  full.textContent = 'It goes in ' + joinPath(parentIn.value, folderIn.value);
   const template = form.elements.template.value;
   const site = template === 'site' || template === 'xepress-site';
   qs('[data-xepress-note]').hidden = template !== 'xepress';
@@ -57,7 +57,7 @@ form.addEventListener('submit', async (e) => {
       template: form.elements.template.value,
       name: nameIn.value,
       id: idIn.value,
-      folder: parentIn.value.replace(/\/+$/, '') + '/' + folderIn.value,
+      folder: joinPath(parentIn.value, folderIn.value),
     });
     const job = await watchJob(r.job, { nextLabel: 'Open it →' });
     if (job?.state === 'ok' && job.url) location.href = job.url;

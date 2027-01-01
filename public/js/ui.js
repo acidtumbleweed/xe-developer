@@ -52,6 +52,13 @@ export async function pickFolder(title, path) {
   return typed ? typed.trim() : null;
 }
 
+/** parent + name, joined with the separator the parent is written with (C:\dev\name on Windows, /home/you/name). */
+export function joinPath(parent, name) {
+  const p = String(parent || '').trim();
+  const sep = p.includes('\\') && !p.includes('/') ? '\\' : '/';
+  return p.replace(/[\\/]+$/, '') + sep + name;
+}
+
 export const qs = (sel, root = document) => root.querySelector(sel);
 export const qsa = (sel, root = document) => [...root.querySelectorAll(sel)];
 

@@ -79,7 +79,7 @@ final class Git
                 $remotes[] = ['name' => $m[1], 'url' => $m[2], 'web' => self::WebUrl($m[2])];
         $state = null;
         $gitDir = trim(self::Run($root, ['rev-parse', '--git-dir'])['out']);
-        $gitDir = str_starts_with($gitDir, '/') ? $gitDir : "$root/$gitDir";
+        $gitDir = Paths::IsAbsolute($gitDir) ? $gitDir : "$root/$gitDir";
         foreach (['MERGE_HEAD' => 'merging', 'rebase-merge' => 'rebasing', 'rebase-apply' => 'rebasing', 'CHERRY_PICK_HEAD' => 'cherry-picking'] as $f => $what)
             if (file_exists("$gitDir/$f"))
                 $state = $what;
@@ -203,7 +203,7 @@ final class Git
             if ($paths === [])
                 throw new \InvalidArgumentException('Tick the files to commit.');
             foreach ($paths as $p)
-                if (!is_string($p) || $p === '' || str_starts_with($p, '/') || str_starts_with($p, '-') || preg_match('~(^|/)\.\.(/|$)~', $p))
+                if (!is_string($p) || $p === '' || Paths::IsAbsolute($p) || str_starts_with($p, '-') || preg_match('~(^|/)\.\.(/|$)~', $p))
                     throw new \InvalidArgumentException('That file isn\'t in this app.');
             // Only these: unstage everything else first, so the commit holds exactly what was ticked.
             if (self::Run($root, ['rev-parse', '--verify', 'HEAD'])['code'] === 0)
@@ -301,7 +301,7 @@ final class Git
         // A worktree or submodule: .git is a file naming the folder.
         $line = trim((string)@file_get_contents("$root/.git"));
         $dir = str_starts_with($line, 'gitdir: ') ? substr($line, 8) : '';
-        return $dir !== '' && !str_starts_with($dir, '/') ? "$root/$dir" : $dir;
+        return $dir !== '' && !Paths::IsAbsolute($dir) ? "$root/$dir" : $dir;
     }
 
     // region jobs (they talk to the remote)

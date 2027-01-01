@@ -30,6 +30,7 @@ use XeDeveloper\Installs;
 use XeDeveloper\Terminals;
 use XeDeveloper\Deploy;
 use XeDeveloper\Jobs;
+use XeDeveloper\Paths;
 use XeDeveloper\Plugins;
 use XeDeveloper\Projects;
 use XeDeveloper\Proc;
@@ -268,7 +269,7 @@ try
         $templates = [];
         foreach (Projects::TEMPLATES as $key => $t)
             $templates[] = $t + ['key' => $key, 'checked' => $key === 'hello'];
-        $base = $store->Get('new_parent') ?: Places::Home() . '/Projects';
+        $base = $store->Get('new_parent') ?: Paths::Home() . '/Projects';
         page('new', [
             'sidebar' => sidebar($store, null, 'new'),
             'templates' => $templates,
@@ -305,7 +306,7 @@ try
             'sidebar' => sidebar($store, null, 'github'),
             'sources' => $sources,
             'account' => GitHub::Account($store, true),
-            'parent' => $store->Get('new_parent') ?: Places::Home() . '/Projects',
+            'parent' => $store->Get('new_parent') ?: Paths::Home() . '/Projects',
             'signIn' => GitHub::SIGN_IN,
             'signOut' => GitHub::SIGN_OUT,
             'git' => Git::Available(),
@@ -475,7 +476,7 @@ try
     if ($method === 'POST' && $path === '/api/projects/new')
     {
         $b = body();
-        $folder = rtrim((string)($b['folder'] ?? ''), '/');
+        $folder = Paths::Clean((string)($b['folder'] ?? ''));
         $steps = Projects::NewSteps((string)($b['template'] ?? ''), $folder, (string)($b['name'] ?? ''), (string)($b['id'] ?? ''), $tool->Path(), $tool->Path() !== null ? $tool->Version() : null);
         $store->Set('new_parent', dirname($folder));
         $title = (in_array((string)($b['template'] ?? ''), Projects::SITE_TEMPLATES, true) ? 'New site: ' : 'New app: ') . trim((string)$b['name']);
@@ -1009,7 +1010,7 @@ try
     if ($method === 'POST' && $path === '/api/github/clone')
     {
         $b = body();
-        $dest = rtrim((string)($b['folder'] ?? ''), '/');
+        $dest = Paths::Clean((string)($b['folder'] ?? ''));
         $steps = GitHub::CloneSteps((string)($b['repo'] ?? ''), $dest);
         $store->Set('new_parent', dirname($dest));
         json_out(['job' => $jobs->Start('Clone ' . trim((string)$b['repo']), $steps, ['kind' => 'clone', 'then' => ['add_project' => $dest]], Git::ENV + ['GH_PROMPT_DISABLED' => '1'])]);

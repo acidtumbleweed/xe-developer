@@ -198,7 +198,7 @@ final class Projects
                     throw new \InvalidArgumentException(self::WEB_FILE . ": $key is a path (one line of text).");
                 $v = trim($v);
                 $bare = $words ? $unword($v) : $v;
-                if (str_starts_with($bare, '/') || preg_match('~(^|/)\.\.(/|$)~', $bare) || str_contains($bare, '{') || str_contains($bare, '}'))
+                if (Paths::IsAbsolute($bare) || preg_match('~(^|/)\.\.(/|$)~', $bare) || str_contains($bare, '{') || str_contains($bare, '}'))
                     throw new \InvalidArgumentException(self::WEB_FILE . ": $key must be inside the app (a relative path, no ..)" . ($words ? ', or start with {local} or {project}' : '') . '.');
                 return rtrim($v, '/') === '' ? '.' : rtrim($v, '/');
             };
@@ -371,7 +371,7 @@ final class Projects
     /** A path of the web side as a full path: inside the app unless it's already full (a filled-in {local} or {home}). */
     public static function WebPath(string $app, string $path): string
     {
-        return str_starts_with($path, '/') ? $path : rtrim($app, '/') . "/$path";
+        return Paths::IsAbsolute($path) ? $path : rtrim($app, '/') . "/$path";
     }
 
     /** The {local} folder, made (0700: it may hold a server's config), and a line for it in .gitignore when the project is a repository. */
@@ -837,7 +837,7 @@ final class Projects
             $file = $m[1];
             if ($root !== '' && str_starts_with($file, "$root/"))
                 $file = substr($file, strlen($root) + 1);
-            if (str_starts_with($file, '/') || str_starts_with($file, 'vendor/'))
+            if (Paths::IsAbsolute($file) || str_starts_with($file, 'vendor/'))
                 continue;
             $errors[] = ['file' => $file, 'line' => (int)$m[2], 'column' => (int)($m[3] ?? 0), 'message' => trim($line)];
         }
@@ -876,9 +876,9 @@ final class Projects
             throw new \InvalidArgumentException('Give it a name (up to 60 characters, no quotes).');
         if (!$site && !self::ValidId($id))
             throw new \InvalidArgumentException('The id is reverse-DNS, like com.yourname.myapp (letters, digits, - and _ between dots).');
-        if (!str_starts_with($folder, '/') || str_contains($folder, "\0") || preg_match('~(^|/)\.\.?(/|$)~', $folder))
-            throw new \InvalidArgumentException('Choose where the app goes (a full path).');
-        $folder = rtrim($folder, '/');
+        $folder = Paths::Clean($folder);
+        if (!Paths::IsAbsolute($folder) || str_contains($folder, "\0") || preg_match('~(^|/)\.\.?(/|$)~', $folder))
+            throw new \InvalidArgumentException('Choose where the app goes (a full path' . (\Phpxe\Desktop\Places::IsWindows() ? ', like C:\\dev\\name' : ', like /home/you/name') . ').');
         $parent = dirname($folder);
         if (!is_dir($parent))
             throw new \InvalidArgumentException("$parent isn't there.");
@@ -1201,7 +1201,7 @@ final class Projects
     private static function RuntimeChoice(string $v): string
     {
         $v = trim($v);
-        if ($v === '' || Runtimes::ValidName($v) || (str_starts_with($v, '/') && file_exists($v)))
+        if ($v === '' || Runtimes::ValidName($v) || (Paths::IsAbsolute($v) && file_exists($v)))
             return $v;
         throw new \InvalidArgumentException("There's no runtime \"$v\".");
     }
@@ -1246,7 +1246,7 @@ final class Projects
     {
         $root = $project['path'];
         if ($o['out'] !== '')
-            return str_starts_with($o['out'], '/') ? $o['out'] : "$root/{$o['out']}";
+            return Paths::IsAbsolute($o['out']) ? $o['out'] : "$root/{$o['out']}";
         return "$root/dist/" . self::Command($project['manifest'] ?? [], $root);
     }
 
@@ -1260,7 +1260,7 @@ final class Projects
         if ($o['runtime'] !== '' && !in_array($o['mode'], ['system', 'script'], true))
             array_push($argv, '--runtime', $o['runtime']);
         if ($o['out'] !== '')
-            array_push($argv, '-o', str_starts_with($o['out'], '/') ? $o['out'] : "$root/{$o['out']}");
+            array_push($argv, '-o', Paths::IsAbsolute($o['out']) ? $o['out'] : "$root/{$o['out']}");
         elseif ($project !== null && ($project['prepare'] ?? null) !== null)
             array_push($argv, '-o', self::BuiltFile($project, $o));
         if ($o['skipBefore'])

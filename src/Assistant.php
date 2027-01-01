@@ -321,7 +321,7 @@ final class Assistant
 
     private function NewParent(): string
     {
-        return (string)($this->store->Get('new_parent') ?: \Phpxe\Desktop\Places::Home() . '/Projects');
+        return (string)($this->store->Get('new_parent') ?: Paths::Home() . '/Projects');
     }
 
     /** Every file's path in an app (the editor's tree, flat). */
@@ -539,12 +539,12 @@ final class Assistant
             $template = 'hello';
         $slug = Projects::Slug($name);
         $folder = trim(str_replace('\\', '/', (string)($a['folder'] ?? '')));
-        $home = \Phpxe\Desktop\Places::Home();
+        $home = Paths::Home();
         if ($folder === '')
             $folder = $this->NewParent() . '/' . $slug;
         elseif (str_starts_with($folder, '~/'))
             $folder = $home . substr($folder, 1);
-        elseif (!str_starts_with($folder, '/'))
+        elseif (!Paths::IsAbsolute($folder))
             $folder = $this->NewParent() . '/' . trim($folder, '/');
         $folder = rtrim($folder, '/');
         if (str_contains($folder, '/../') || str_ends_with($folder, '/..') || str_contains($folder, "\0") || file_exists($folder))

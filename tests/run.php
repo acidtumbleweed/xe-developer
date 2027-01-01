@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../vendor/autoload.php';
 
-use XeDeveloper\{Activity, AiError, Assistant, Git, GitHub, Installs, Jobs, Marketplace, Plugins, Proc, Projects, Runtimes, Signing, Store, Terminals, Tool};
+use XeDeveloper\{Activity, AiError, Assistant, Git, GitHub, Installs, Jobs, Marketplace, Paths, Plugins, Proc, Projects, Runtimes, Signing, Store, Terminals, Tool};
 
 $tmp = sys_get_temp_dir() . '/xd-tests-' . bin2hex(random_bytes(4));
 mkdir("$tmp/home", 0777, true);
@@ -978,10 +978,27 @@ test('Activity actions are gh argument lists with checked names and numbers', fu
 });
 
 test('GitHub: sources, clone folders and gh\'s messages', function () use ($tmp) {
+    // Paths: full or not, on this system and on Windows; one way of writing them.
+    check(Paths::IsAbsolute('/home/me/app', false) && Paths::IsAbsolute('/home/me/app', true));
+    check(!Paths::IsAbsolute('dev/app', false) && !Paths::IsAbsolute('dev/app', true) && !Paths::IsAbsolute('', true));
+    check(Paths::IsAbsolute('C:/dev', true) && Paths::IsAbsolute('C:\\dev\\app', true) && Paths::IsAbsolute('c:', true) && Paths::IsAbsolute('\\\\server\\share\\x', true));
+    check(!Paths::IsAbsolute('C:/dev', false), 'a folder called C: on Linux');
+    check(!Paths::IsAbsolute('C:dev', true) && !Paths::IsAbsolute('1:/x', true));
+    same('C:/dev/app', Paths::Clean('C:\\dev\\app\\', true));
+    same('C:/dev/app', Paths::Clean(' C:/dev/app/ ', true));
+    same('C:/', Paths::Clean('C:\\', true));
+    same('//server/share/x', Paths::Clean('\\\\server\\share\\x', true));
+    same('/home/me/app', Paths::Clean('/home/me/app/', false));
+    same('/', Paths::Clean('/', false));
+    same('', Paths::Clean('  ', false));
+    same('a\\b', Paths::Clean('a\\b', false), 'a backslash is a letter on Linux');
+    check(Paths::IsAbsolute(Paths::Home()) && !str_ends_with(Paths::Home(), '/'));
     check(GitHub::ValidSource('acidtumbleweed/xe-developer'));
     check(GitHub::ValidSource('https://github.com/a/b.git'));
     check(!GitHub::ValidSource('a/b; rm -rf /'));
-    throws(fn() => GitHub::CloneSteps('a/b', 'relative/folder'));
+    throws(fn() => GitHub::CloneSteps('a/b', 'relative/folder'), 'a full path');
+    throws(fn() => GitHub::CloneSteps('a/b', "$tmp/../x"), 'a full path');
+    same("$tmp/x", GitHub::CloneSteps('a/b', "$tmp/x/")[0]['argv'][array_key_last(GitHub::CloneSteps('a/b', "$tmp/x/")[0]['argv'])], 'a trailing slash is dropped');
     throws(fn() => GitHub::CloneSteps('a/b', "$tmp/app"), 'already has');
     same('Not Found (HTTP 404)', GitHub::Problem("{\"message\":\"Not Found\"}gh: Not Found (HTTP 404)\n"));
     same(['git', 'clone', 'https://example.com/x.git', "$tmp/x"], GitHub::CloneSteps('https://example.com/x.git', "$tmp/x")[0]['argv']);

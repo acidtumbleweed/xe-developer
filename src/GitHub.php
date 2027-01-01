@@ -82,9 +82,9 @@ final class GitHub
         $repo = trim($repo);
         if (!self::ValidSource($repo))
             throw new \InvalidArgumentException('Give owner/name, or a Git address (https://…).');
-        if (!str_starts_with($dest, '/') || preg_match('~(^|/)\.\.?(/|$)~', $dest))
-            throw new \InvalidArgumentException('Choose where it goes (a full path).');
-        $dest = rtrim($dest, '/');
+        $dest = Paths::Clean($dest);
+        if (!Paths::IsAbsolute($dest) || str_contains($dest, "\0") || preg_match('~(^|/)\.\.?(/|$)~', $dest))
+            throw new \InvalidArgumentException('Choose where it goes (a full path' . (\Phpxe\Desktop\Places::IsWindows() ? ', like C:\\dev\\name' : ', like /home/you/name') . ').');
         if (!is_dir(dirname($dest)) || !is_writable(dirname($dest)))
             throw new \InvalidArgumentException(dirname($dest) . ' isn\'t there, or isn\'t yours to write in.');
         if (file_exists($dest) && (!is_dir($dest) || count(scandir($dest)) > 2))

@@ -1,5 +1,5 @@
 // GitHub: sign in/out (in the terminal), your repositories, cloning (an app is added to the list when it is one).
-import { api, get, toast, watchJob, qs, qsa, pickFolder } from './ui.js';
+import { api, get, toast, watchJob, qs, qsa, pickFolder, joinPath } from './ui.js';
 import { runInTerminal } from './terminal.js';
 
 const root = qs('[data-sign-in]');
@@ -42,7 +42,7 @@ async function waitForSignIn() {
 
 function destFor(repo) {
   const name = repo.trim().replace(/\.git$/, '').split(/[/:]/).pop() || '';
-  return name ? form.elements.parent.value.replace(/\/+$/, '') + '/' + name : '';
+  return name ? joinPath(form.elements.parent.value, name) : '';
 }
 function showDest() {
   const d = destFor(form.elements.repo.value);

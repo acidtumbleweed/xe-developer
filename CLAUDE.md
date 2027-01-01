@@ -10,7 +10,11 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
 - **Programs**: `Proc::Env()` = the environment for anything of the user's (PHPXE_* and the bundled PHP's
   `LD_LIBRARY_PATH`/empty `PHP_INI_SCAN_DIR` removed; PATH joined with `PATH_SEPARATOR`, on Windows with phpxe-desktop's
   bin folder). **Both systems**: every folder of phpxe-desktop's comes from `Phpxe\Desktop\Places` (`Installs::AppsDir`,
-  `Runtimes::StoreDir/UserConfig/SystemConfig`, `Signing::KeyFile`, `Deploy::Find`, `{home}`); `Proc::Which` knows
+  `Runtimes::StoreDir/UserConfig/SystemConfig`, `Signing::KeyFile`, `Deploy::Find`, `{home}`); a path someone types
+  or picks (where a clone or a new app goes, a built file, a runtime) goes through `Paths`: `IsAbsolute` knows `C:\` and
+  `\\server` on Windows, `Clean` writes it with forward slashes (Windows takes them), `Home()` likewise; never
+  `str_starts_with($p, '/')` for "a full path" (that refused every Windows folder), and the JS joins a parent and a
+  name with `joinPath` (ui.js) so the separator follows what was typed; `Proc::Which` knows
   .exe/.cmd/.bat and `Places::Runs`; `Proc::Detach` starts what must outlive the request (jobs' runner, xe-deploy: setsid
   on Linux, `Desktop::Start` inside the app on Windows, since a program PHP starts itself dies with the app there);
   `Proc::Run` reads pipes without select() on Windows and `RunMany` runs one after the other; `Jobs::Alive/Kill` =
