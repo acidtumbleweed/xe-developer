@@ -141,9 +141,30 @@ its updates: the card says so, and **▶ Run** is how to try the folder's code. 
 administrator on Windows) isn't changed from here either. Build options' "Install it afterwards" is the same install,
 under the same rules.
 
-On Windows the same app works with these differences: the built-in terminal isn't available yet (use a PowerShell
-window), PHP downloads come from phpxe-desktop's own builds (Fetch; static-php.dev's tarballs are Linux), and jobs are
-started by phpxe-desktop itself so they outlive the window.
+### On Windows
+
+Install it from xe-market once phpxe-desktop's installer has run with `-Dev` (Git, Composer, a PHP, Rust). The same
+app, with these differences:
+
+- **No built-in terminal yet**: use a PowerShell window. Command-line apps and GitHub sign-in (`gh auth login`) are
+  typed there.
+- **PHP**: there is no `php` on the PATH. Jobs (composer install, builds, tests, tasks) get the PHP registered with
+  phpxe-desktop on theirs, so a project's `php …` and Composer's `vendor\bin` commands work from the buttons. In a
+  project's own composer.json, write scripts as `@php …`. PHP downloads come from phpxe-desktop's runtimes (Fetch);
+  static-php.dev's tarballs are Linux.
+- **Folders** are typed as Windows paths (`C:\dev\my-app`); clones and new apps go where you say.
+- **Jobs outlive the window**: they're started by phpxe-desktop itself, and Stop ends a job's whole process tree.
+- **Run needs phpxe-desktop 0.5.36 or newer** (older ones fail with `require(\\?\C:\…)`): run the installer again to
+  update it.
+- **Undoing on the Git page**: ↶ puts one changed file back, 🗑 deletes a new one, and "Throw away all changes…"
+  does both for everything after asking. (Composer's `vendor/` showing up as new files means the project's
+  .gitignore lacks it.)
+- **Security software**: Install failing with `curl error 7 … after 0 ms` and a zip that "could not be written" is a
+  firewall refusing Composer's PHP, not Composer. Allow that `php.exe` (or use `composer install --prefer-source`
+  meanwhile), and put your projects' folder in the antivirus's exceptions: builds write programs there all day. The
+  steps are in [phpxe-desktop's Windows guide](https://github.com/acidtumbleweed/phpxe-desktop/blob/main/docs/WINDOWS.md#security-software).
+- **Releasing from Windows** works through xe-deploy, which runs the project's `composer test` first: tests must pass
+  on Windows (no shell, no POSIX-only calls; see "Tests").
 
 ### Command-line apps
 
@@ -336,4 +357,6 @@ Data lives in phpxe-desktop's data folder for the app (`~/.local/share/com.acidt
 composer test
 ```
 
-They run in a temp folder with `HOME` pointed there (your git config, runtimes and apps are never touched).
+They run in a temp folder with `HOME` pointed there (your git config, runtimes and apps are never touched). On Windows
+the same suite runs with `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ProgramData` and `ProgramFiles` pointed there
+instead; the few tests that need a POSIX shell or Linux's folders are left out and counted in the summary.
