@@ -10,6 +10,7 @@ declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
 
 use XeDeveloper\{Activity, AiError, Assistant, Git, GitHub, Installs, Jobs, Marketplace, Paths, Plugins, Proc, Projects, Runtimes, Signing, Store, Terminals, Tool};
+use Phpxe\Desktop\Places;
 
 $tmp = sys_get_temp_dir() . '/xd-tests-' . bin2hex(random_bytes(4));
 mkdir("$tmp/home", 0777, true);
@@ -17,13 +18,23 @@ putenv("HOME=$tmp/home");
 putenv("XDG_DATA_HOME=$tmp/home/.local/share");
 putenv("XDG_CONFIG_HOME=$tmp/home/.config");
 putenv('GIT_CONFIG_NOSYSTEM=1');
+// On Windows the library reads the profile folders, not HOME/XDG_*: those under $tmp too, and never this computer's.
+if (Places::IsWindows())
+    foreach (['USERPROFILE' => "$tmp/home", 'APPDATA' => "$tmp/home/AppData/Roaming", 'LOCALAPPDATA' => "$tmp/home/AppData/Local", 'ProgramData' => "$tmp/ProgramData", 'ProgramFiles' => "$tmp/Program Files"] as $k => $v)
+        putenv("$k=$v");
+if (!str_starts_with(Places::ToolConfig(), $tmp) || !str_starts_with(Places::AppsDir(), $tmp))
+{
+    fwrite(STDERR, 'The tests would touch this computer\'s own phpxe-desktop folders (' . Places::ToolConfig() . "): stopping.\n");
+    exit(2);
+}
 register_shutdown_function(function () use ($tmp) {
     if (str_starts_with($tmp, sys_get_temp_dir() . '/xd-tests-'))
-        exec('rm -rf ' . escapeshellarg($tmp));
+        rm_rf($tmp);
 });
 
 $passed = 0;
 $failed = [];
+$skipped = 0;
 function test(string $name, callable $fn): void
 {
     global $passed, $failed;
@@ -43,6 +54,35 @@ function check(bool $ok, string $what = 'check failed'): void
 {
     if (!$ok)
         throw new RuntimeException($what);
+}
+
+/** A test that needs a POSIX shell or Linux's layout: run on Linux, noted and left out on Windows. */
+function linux_test(string $name, callable $fn): void
+{
+    global $skipped;
+    if (Places::IsWindows())
+    {
+        $skipped++;
+        echo "- $name (Linux only)\n";
+        return;
+    }
+    test($name, $fn);
+}
+
+/** Removes a folder and everything in it (there's no rm -rf on Windows). */
+function rm_rf(string $path): void
+{
+    if (is_link($path) || is_file($path))
+    {
+        @unlink($path);
+        return;
+    }
+    if (!is_dir($path))
+        return;
+    foreach (scandir($path) ?: [] as $n)
+        if ($n !== '.' && $n !== '..')
+            rm_rf("$path/$n");
+    @rmdir($path);
 }
 function same(mixed $want, mixed $got, string $what = ''): void
 {
@@ -85,8 +125,11 @@ test('Projects::Resolve stays inside the app', function () use ($tmp) {
     same(null, Projects::Resolve("$tmp/app", '../escape.html'));
     same("$tmp/app/etc/passwd", Projects::Resolve("$tmp/app", '/etc/passwd'), 'a leading / still means inside the app');
     same(null, Projects::Resolve("$tmp/app", 'vendor/autoload.php'));
-    symlink('/etc', "$tmp/app/out");
-    same(null, Projects::Resolve("$tmp/app", 'out/passwd'), 'a symlink out');
+    if (!Places::IsWindows()) // a symlink there needs a privilege
+    {
+        symlink('/etc', "$tmp/app/out");
+        same(null, Projects::Resolve("$tmp/app", 'out/passwd'), 'a symlink out');
+    }
 });
 
 test('Projects::Write refuses a file changed since it was read', function () use ($tmp) {
@@ -114,7 +157,7 @@ test('Run and build options become the right command lines', function () use ($t
     same('/a/dist/mine', Projects::BuiltFile(['path' => '/a', 'manifest' => ['name' => 'X', 'install' => ['command' => 'mine']]], ['out' => '']));
 });
 
-test('A prepared project (xe-journal: no composer.json, bin/prepare.sh makes app/) installs, runs, builds and checks app/', function () use ($tmp) {
+linux_test('A prepared project (xe-journal: no composer.json, bin/prepare.sh makes app/) installs, runs, builds and checks app/', function () use ($tmp) {
     $root = "$tmp/journal";
     mkdir("$root/bin", 0777, true);
     mkdir("$root/themes/journal", 0777, true);
@@ -247,7 +290,7 @@ test('Release files: the GitHub workflow, bin/release.sh and phpxe updates are w
     same([], Projects::ReleaseFilesMissing($root));
     same(file_get_contents(dirname(__DIR__) . '/templates/release/release.yml'), file_get_contents("$root/.github/workflows/release.yml"), 'the workflow as it is');
     same(file_get_contents(dirname(__DIR__) . '/templates/release/release.sh'), file_get_contents("$root/bin/release.sh"));
-    check(is_executable("$root/bin/release.sh"), 'bin/release.sh runs');
+    check(Places::Runs("$root/bin/release.sh"), 'bin/release.sh runs');
     $update = file_get_contents("$root/.github/workflows/phpxe-update.yml");
     check(str_contains($update, 'extensions: sodium, mbstring'), 'the manifest\'s extensions');
     check(str_contains($update, 'test: composer test'), 'composer.json has a test script');
@@ -677,7 +720,7 @@ test('Git: every app\'s state against its remote; Fetch all and Pull all go on p
     same(['v0.1.0', 0], [Git::Sync($other)['tag'], Git::Sync($other)['unreleased']], 'released');
     exec('git -C ' . escapeshellarg($other) . ' commit -q --allow-empty -m after');
     same(1, Git::Sync($other)['unreleased'], 'a commit since the release');
-    exec('git -C ' . escapeshellarg($other) . ' reset -q --hard HEAD~1 && git -C ' . escapeshellarg($other) . ' tag -d v0.1.0 >/dev/null');
+    exec('git -C ' . escapeshellarg($other) . ' reset -q --hard HEAD~1 && git -C ' . escapeshellarg($other) . ' tag -d v0.1.0');
 
     // A new commit pushed from the other clone: $root only knows after a fetch.
     file_put_contents("$other/more.txt", "more\n");
@@ -1202,25 +1245,30 @@ test('A desktop service goes into the manifest\'s requires, its client into lib/
 test('xe-deploy is found where phpxe-desktop installs apps, and started with the app\'s folder', function () use ($tmp) {
     $data = "$tmp/deploy-data";
     putenv("XDG_DATA_HOME=$data");
+    if (Places::IsWindows())
+        putenv("LOCALAPPDATA=$data");
     try
     {
-        $dir = "$data/phpxe-desktop/apps/" . XeDeveloper\Deploy::ID;
+        $dir = Places::AppsDir() . '/' . XeDeveloper\Deploy::ID;
+        $exe = "$dir/" . Places::Exe('xe-deploy');
         if (XeDeveloper\Proc::Which('xe-deploy') === null)
             same(null, XeDeveloper\Deploy::Find(), 'not installed');
         @mkdir($dir, 0700, true);
-        file_put_contents("$dir/xe-deploy", "#!/bin/sh\n");
-        chmod("$dir/xe-deploy", 0755);
-        file_put_contents("$dir/installed.json", json_encode(['id' => XeDeveloper\Deploy::ID, 'file' => "$dir/xe-deploy"]));
-        same("$dir/xe-deploy", XeDeveloper\Deploy::Find());
+        file_put_contents($exe, "#!/bin/sh\n");
+        chmod($exe, 0755);
+        file_put_contents("$dir/installed.json", json_encode(['id' => XeDeveloper\Deploy::ID, 'file' => $exe]));
+        same($exe, XeDeveloper\Deploy::Find());
         $started = null;
         XeDeveloper\Deploy::$starter = function (array $argv) use (&$started) { $started = $argv; return true; };
         check(XeDeveloper\Deploy::Open('/some/app'));
-        same(["$dir/xe-deploy", '/some/app'], $started);
+        same([$exe, '/some/app'], $started);
     }
     finally
     {
         XeDeveloper\Deploy::$starter = null;
         putenv("XDG_DATA_HOME=$tmp/home/.local/share");
+        if (Places::IsWindows())
+            putenv("LOCALAPPDATA=$tmp/home/AppData/Local");
     }
 });
 
@@ -1264,7 +1312,7 @@ test('Runtimes: what\'s stored and configured is read from phpxe-desktop\'s own 
     file_put_contents(Runtimes::UserConfig(), json_encode(['default' => 'php', 'runtimes' => ['php' => ['php' => PHP_BINARY]]]));
 });
 
-test('Runtimes: downloads only from static-php.dev; imports pick the right way in', function () use ($tmp) {
+linux_test('Runtimes: downloads only from static-php.dev; imports pick the right way in', function () use ($tmp) {
     throws(fn() => Runtimes::DownloadSteps('/x/pd', 'https://evil.test/php-8.3.1-cli-linux-x86_64.tar.gz', $tmp));
     $steps = Runtimes::DownloadSteps('/x/pd', Runtimes::STATIC_PHP . 'php-8.3.14-cli-linux-x86_64.tar.gz', $tmp);
     same(['runtime', 'import'], array_slice($steps[1]['argv'], 1, 2));
@@ -1289,7 +1337,7 @@ test('Runtimes: downloads only from static-php.dev; imports pick the right way i
     throws(fn() => Runtimes::ImportSteps('/x/pd', "$tmp/rt.tar.gz", 'bad name', $tmp));
 });
 
-test('fetch-php.php turns a php in a tarball into a runtime folder', function () use ($tmp) {
+linux_test('fetch-php.php turns a php in a tarball into a runtime folder', function () use ($tmp) {
     exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/fetch-php.php') . ' ' . escapeshellarg("$tmp/bare.tar.gz") . ' ' . escapeshellarg("$tmp/wrapped") . ' 2>&1', $out, $code);
     same(0, $code, implode("\n", $out));
     $info = json_decode(file_get_contents("$tmp/wrapped/runtime/runtime.json"), true);
@@ -1498,5 +1546,5 @@ test('Assistant: xe-agent missing, waiting or refusing: clear messages; a cut-sh
     throws(fn() => $a->Ask('   '), 'Say what');
 });
 
-echo "\n$passed passed" . ($failed ? ', ' . count($failed) . ' failed: ' . implode(', ', $failed) : '') . "\n";
+echo "\n$passed passed" . ($failed ? ', ' . count($failed) . ' failed: ' . implode(', ', $failed) : '') . ($skipped ? ", $skipped left out on Windows" : '') . "\n";
 exit($failed ? 1 : 0);

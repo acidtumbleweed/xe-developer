@@ -160,7 +160,7 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   page tells editor.js (`xe:files-changed`, `xe:open-file`) and project.js (`xe:run`) what it did.
 - phpxe templates: a boolean prints `true`/`false` (read a data- attribute back with ui.js `truthy()`; never `checked="{b}"`); a literal `{` is `&#123;`; regexes that
   contain `~` use `#` as the delimiter.
-- Tests: `composer test` (tests/run.php, must stay green). Browser checks: `PHP_CLI_SERVER_WORKERS=4 php -S
+- Tests: `composer test` (tests/run.php, must stay green; on Windows too: USERPROFILE/APPDATA/LOCALAPPDATA/ProgramData/ProgramFiles point under the temp folder as HOME/XDG_* do, and the run stops before any test when `Places::ToolConfig()`/`AppsDir()` aren't under it (a test must never touch this computer's phpxe-desktop); a test that needs a POSIX shell or Linux's layout is declared with `linux_test()` and left out on Windows, counted in the summary). Browser checks: `PHP_CLI_SERVER_WORKERS=4 php -S
   127.0.0.1:8160 -t public` (no router script) + Playwright; a real window: `phpxe-desktop build . -o /tmp/x` then
   xvfb-run + xdotool (answer the install offer first).
 - **The phpxe-desktop PHP library comes from composer.lock**, not from the untracked vendor/ folder: a change that needs newer
