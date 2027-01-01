@@ -36,6 +36,10 @@ final class Proc
         foreach ($extraDirs as $dir)
             if (!in_array($dir, $path, true))
                 $path[] = $dir;
+        // A Windows install has no php on the PATH (the installer registers a runtime instead): what a project's
+        // commands call as `php` (composer test, Composer's .bat proxies) is the registered PHP, else this app's own.
+        if (Places::IsWindows() && self::Which('php') === null)
+            $path[] = dirname(Runtimes::DefaultPhp() ?? PHP_BINARY);
         $env[$pathKey] = implode(PATH_SEPARATOR, $path);
         // Inside a built xe-developer, the launcher set these for the bundled PHP: your shells and builds get your own.
         if (($rt = self::BundledRuntime()) !== null)

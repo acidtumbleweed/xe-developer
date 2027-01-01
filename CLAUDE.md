@@ -9,7 +9,8 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   place people type commands, and it's their own shell.
 - **Programs**: `Proc::Env()` = the environment for anything of the user's (PHPXE_* and the bundled PHP's
   `LD_LIBRARY_PATH`/empty `PHP_INI_SCAN_DIR` removed; PATH joined with `PATH_SEPARATOR`, on Windows with phpxe-desktop's
-  bin folder). **Both systems**: every folder of phpxe-desktop's comes from `Phpxe\Desktop\Places` (`Installs::AppsDir`,
+  bin folder, and the registered PHP's folder when no php is on the PATH: a Windows install has none, and a project's
+  `composer test`/Composer .bat proxies call `php`; our own composer.json scripts say `@php`). **Both systems**: every folder of phpxe-desktop's comes from `Phpxe\Desktop\Places` (`Installs::AppsDir`,
   `Runtimes::StoreDir/UserConfig/SystemConfig`, `Signing::KeyFile`, `Deploy::Find`, `{home}`); a path someone types
   or picks (where a clone or a new app goes, a built file, a runtime) goes through `Paths`: `IsAbsolute` knows `C:\` and
   `\\server` on Windows, `Clean` writes it with forward slashes (Windows takes them), `Home()` likewise; never
