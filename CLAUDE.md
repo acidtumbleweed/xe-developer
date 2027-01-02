@@ -21,7 +21,7 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   on Linux, `Desktop::Start` inside the app on Windows, since a program PHP starts itself dies with the app there);
   `Proc::Run` reads pipes without select() on Windows and `RunMany` runs one after the other; `Jobs::Alive/Kill` =
   /proc + `kill -- -pid` or tasklist + `taskkill /T`; `Tool::IsSystem` = /usr/ or Program Files, `InstallSteps` runs
-  install.ps1 with PowerShell; static-php.dev downloads (`StaticBuilds/DownloadSteps`, bin/fetch-php.php: tar, ldd) and
+  install.ps1 with PowerShell; static-php.dev downloads (`StaticBuilds/DownloadSteps`, bin/fetch-php.php: tar, ldd)
   stay Linux-only and say so. Our own PHP scripts (bin/job.php, bin/term.php,
   bin/fetch-php.php) start with `Proc::Script($file, ...$args)` (`PhpArgv()` = a bundled PHP's ini, ext dir and libs;
   the built app is packed (build.protect pack), so our code is in a phar that PHP can't start by name: Script()
