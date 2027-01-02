@@ -111,6 +111,36 @@ test('Proc::Split keeps quoted words together', function () {
     same(['echo', 'a b', "c'd"], Proc::Split("echo 'a b' \"c'd\""));
 });
 
+test('Proc::Startable names the file Windows can start: composer.bat for composer, vendor/bin/<name>.bat', function () use ($tmp) {
+    $bin = "$tmp/startable/bin";
+    $app = "$tmp/startable/app";
+    mkdir($bin, 0775, true);
+    mkdir("$app/vendor/bin", 0775, true);
+    foreach (["$bin/composer.bat", "$app/vendor/bin/phpxe.bat"] as $f)
+    {
+        file_put_contents($f, "@echo off\n");
+        chmod($f, 0755);
+    }
+    file_put_contents("$app/vendor/bin/phpxe", "#!/usr/bin/env php\n");
+    $sep = DIRECTORY_SEPARATOR;
+    // Windows: a bare name is the file on the path, whatever its extension (it starts only .exe by name).
+    same(["$bin{$sep}composer.bat", 'build'], Proc::Startable(['composer', 'build'], $bin, $app, true));
+    same(['nowhere', 'x'], Proc::Startable(['nowhere', 'x'], $bin, $app, true), 'not found: left for the "couldn\'t start" message');
+    // A package's command: the .bat Composer wrote beside the script.
+    same(["$app/vendor/bin/phpxe.bat", 'build', 'pages'], Proc::Startable(['vendor/bin/phpxe', 'build', 'pages'], $bin, $app, true));
+    same(['vendor/bin/none', 'x'], Proc::Startable(['vendor/bin/none', 'x'], $bin, $app, true));
+    // Already a file Windows starts, or a full path: as written.
+    same(['C:\\php\\php.exe', '-v'], Proc::Startable(['C:\\php\\php.exe', '-v'], $bin, $app, true));
+    same(['composer.bat', 'build'], Proc::Startable(['composer.bat', 'build'], $bin, $app, true));
+    // Other systems start names and scripts themselves.
+    same(['composer', 'build'], Proc::Startable(['composer', 'build'], $bin, $app, false));
+    same(['vendor/bin/phpxe', 'build'], Proc::Startable(['vendor/bin/phpxe', 'build'], $bin, $app, false));
+    same([], Proc::Startable([], $bin, $app, true));
+    // The job console is asked for by its own selector: the project page's root also carries data-console.
+    $js = file_get_contents(__DIR__ . '/../public/js/ui.js') . file_get_contents(__DIR__ . '/../public/js/assistant.js') . file_get_contents(__DIR__ . '/../public/js/run.js');
+    check(!str_contains($js, "qs('[data-console]')"), 'the console is found with CONSOLE, never [data-console] alone');
+});
+
 test('Proc::Which searches the path it is given; Env() never searches through itself', function () use ($tmp) {
     same(null, Proc::Which('php', ''), 'nowhere to look');
     same(null, Proc::Which('php', "$tmp/empty-bin"));

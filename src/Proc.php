@@ -107,8 +107,9 @@ final class Proc
 
     /** The full path of a program on the PATH above (on Windows also as .exe, .cmd or .bat), or null. */
     /** The program's file on $path (PATH_SEPARATOR-joined; default: the PATH Env() gives programs), else null. */
-    public static function Which(string $name, ?string $path = null): ?string
+    public static function Which(string $name, ?string $path = null, ?bool $windows = null): ?string
     {
+        $windows ??= Places::IsWindows();
         if (str_contains($name, '/') || str_contains($name, '\\'))
             return Places::Runs($name) ? $name : null;
         if ($path === null)
@@ -116,7 +117,7 @@ final class Proc
             $env = self::Env();
             $path = $env['PATH'] ?? $env['Path'] ?? '';
         }
-        $names = Places::IsWindows() && !preg_match('~\.(exe|cmd|bat)$~i', $name) ? ["$name.exe", "$name.cmd", "$name.bat"] : [$name];
+        $names = $windows && !preg_match('~\.(exe|cmd|bat)$~i', $name) ? ["$name.exe", "$name.cmd", "$name.bat"] : [$name];
         foreach (explode(PATH_SEPARATOR, $path) as $dir)
             foreach ($names as $n)
                 if ($dir !== '' && Places::Runs($f = rtrim($dir, '/\\') . Places::Sep() . $n))
@@ -160,6 +161,36 @@ final class Proc
     }
 
     /**
+     * The same command, as Windows can start it. Windows starts a name as it is written only when it is an .exe:
+     * Composer there is composer.bat and a package's command is vendor/bin/<name>.bat, so `['composer', 'build']` and
+     * `['vendor/bin/phpxe', …]` as they stand "aren't installed". A bare name (`composer`) becomes the file Which()
+     * finds on $path (default: Env()'s); a name with a folder and no extension becomes the .exe/.cmd/.bat beside it,
+     * looked for from $cwd. Anything else is left alone, as is everything on other systems. ($windows is for tests.)
+     * @param list<string> $argv
+     * @return list<string>
+     */
+    public static function Startable(array $argv, ?string $path = null, ?string $cwd = null, ?bool $windows = null): array
+    {
+        $name = (string)($argv[0] ?? '');
+        if (!($windows ?? Places::IsWindows()) || $name === '' || preg_match('~\.(exe|cmd|bat|com)$~i', $name))
+            return $argv;
+        if (!preg_match('~[/\\\\]~', $name))
+        {
+            if (($file = self::Which($name, $path, true)) !== null)
+                $argv[0] = $file;
+            return $argv;
+        }
+        $from = Paths::IsAbsolute($name) || $cwd === null ? $name : rtrim($cwd, '/\\') . '/' . $name;
+        foreach (['.exe', '.cmd', '.bat'] as $ext)
+            if (is_file($from . $ext))
+            {
+                $argv[0] = $from . $ext;
+                break;
+            }
+        return $argv;
+    }
+
+    /**
      * Runs a program and waits (at most $timeout seconds, then it's stopped).
      * @param list<string> $argv
      * @return array{code: int, out: string, timedOut: bool}
@@ -167,7 +198,8 @@ final class Proc
     public static function Run(array $argv, ?string $cwd = null, int $timeout = 60, array $env = [], ?string $input = null): array
     {
         $spec = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]];
-        $p = @proc_open($argv, $spec, $pipes, $cwd, self::Env($env));
+        $env = self::Env($env);
+        $p = @proc_open(self::Startable($argv, $env['PATH'] ?? $env['Path'] ?? '', $cwd), $spec, $pipes, $cwd, $env);
         if (!is_resource($p))
             return ['code' => 127, 'out' => "Couldn't start {$argv[0]}.", 'timedOut' => false];
         if ($input !== null)

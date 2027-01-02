@@ -75,11 +75,17 @@ const STATES = { running: 'Running', ok: 'Done', failed: 'Failed', stopped: 'Sto
 let watching = 0;
 
 /**
+ * The job console (components/job-console.html). Never just `[data-console]`: the project page's root carries
+ * data-console="true|false" (is it a console app), comes first, and a job's log then went into a panel left hidden.
+ */
+export const CONSOLE = 'section.console[data-console]';
+
+/**
  * Shows a job's output in the page's console as it comes. Resolves with the finished job (or the running one when
  * another is shown in its place). opts.onDone(job) runs once it ends.
  */
 export function watchJob(id, opts = {}) {
-  const box = qs('[data-console]');
+  const box = qs(CONSOLE);
   if (!box) return Promise.resolve(null);
   const token = ++watching;
   const log = qs('[data-console-log]', box);
@@ -132,7 +138,7 @@ export function watchJob(id, opts = {}) {
 }
 
 function wireConsole() {
-  const box = qs('[data-console]');
+  const box = qs(CONSOLE);
   if (!box) return;
   qs('[data-console-close]', box).addEventListener('click', () => { box.hidden = true; watching++; });
   document.addEventListener('click', (e) => {

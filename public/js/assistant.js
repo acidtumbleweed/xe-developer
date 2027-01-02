@@ -2,7 +2,7 @@
 // "open layout") are understood by xe-developer itself; anything else goes to the AI through xe-agent, which can look
 // at your apps' files, run and build them, and propose changes you apply here. Everything it does goes through the
 // same endpoints as the page's own buttons. The conversation lives in sessionStorage, so it follows you between pages.
-import { api, get, toast, watchJob, qs } from './ui.js';
+import { api, get, toast, watchJob, qs, CONSOLE } from './ui.js';
 import { runInTerminal } from './terminal.js';
 
 const KEY = 'xe-developer.assistant';
@@ -274,7 +274,7 @@ function set(a, state, note = '', extra = {}) {
 
 /** Follows a job to its end (in the page's console too, when it has one and it's this app's). */
 async function follow(id, a, p) {
-  if (qs('[data-console]') && (!p || p === here().p)) watchJob(id);
+  if (qs(CONSOLE) && (!p || p === here().p)) watchJob(id);
   for (;;) {
     let job;
     try { job = await get(`/api/jobs/${encodeURIComponent(id)}?from=0`); } catch (err) { return { state: 'lost', log: err.message }; }
@@ -301,7 +301,7 @@ async function carryOut(turn, a) {
           return set(a, 'done', 'in a terminal below');
         }
         window.dispatchEvent(new CustomEvent('xe:run', { detail: { p, job: r.job } }));
-        if (p === h.p && qs('[data-console]')) watchJob(r.job, { onDone: () => window.dispatchEvent(new CustomEvent('xe:run', { detail: { p, job: '' } })) });
+        if (p === h.p && qs(CONSOLE)) watchJob(r.job, { onDone: () => window.dispatchEvent(new CustomEvent('xe:run', { detail: { p, job: '' } })) });
         return set(a, 'done', r.already ? 'it was running already' : 'its window opens in a moment');
       }
       case 'serve_app': {

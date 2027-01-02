@@ -31,7 +31,13 @@ final class Jobs
             if ((!is_array($s['argv'] ?? null) || $s['argv'] === []) && !isset($s['write']['path'], $s['write']['content']))
                 throw new \InvalidArgumentException('A step without a command.');
         $id = gmdate('Ymd-His') . '-' . bin2hex(random_bytes(3));
-        $spec = $meta + ['id' => $id, 'title' => $title, 'steps' => $steps, 'env' => Proc::Env($env), 'started' => time()];
+        $env = Proc::Env($env);
+        // bin/job.php starts each step as it is written here: on Windows `composer` and vendor/bin/<name> are named as their files first.
+        foreach ($steps as &$s)
+            if (is_array($s['argv'] ?? null))
+                $s['argv'] = Proc::Startable($s['argv'], $env['PATH'] ?? $env['Path'] ?? '', $s['cwd'] ?? null);
+        unset($s);
+        $spec = $meta + ['id' => $id, 'title' => $title, 'steps' => $steps, 'env' => $env, 'started' => time()];
         $spec['id'] = $id;
         file_put_contents("$this->dir/$id.json", json_encode($spec, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
         touch("$this->dir/$id.log");

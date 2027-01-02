@@ -17,7 +17,9 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   `\\server` on Windows, `Clean` writes it with forward slashes (Windows takes them), `Home()` likewise; never
   `str_starts_with($p, '/')` for "a full path" (that refused every Windows folder), and the JS joins a parent and a
   name with `joinPath` (ui.js) so the separator follows what was typed; `Proc::Which` knows
-  .exe/.cmd/.bat and `Places::Runs`; `Proc::Detach` starts what must outlive the request (jobs' runner, xe-deploy: setsid
+  .exe/.cmd/.bat and `Places::Runs`; `Proc::Startable($argv, $path, $cwd)` names the file Windows can start (it starts a
+  bare name only as an .exe: `composer` = composer.bat, `vendor/bin/phpxe` = its .bat), applied by `Proc::Run` and to every
+  job step in `Jobs::Start`: write commands as `['composer', …]` and never start one with proc_open directly; `Proc::Detach` starts what must outlive the request (jobs' runner, xe-deploy: setsid
   on Linux, `Desktop::Start` inside the app on Windows, since a program PHP starts itself dies with the app there);
   `Proc::Run` reads pipes without select() on Windows and `RunMany` runs one after the other; `Jobs::Alive/Kill` =
   /proc + `kill -- -pid` or tasklist + `taskkill /T`; `Tool::IsSystem` = /usr/ or Program Files, `InstallSteps` runs
@@ -28,7 +30,8 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   `require`s it from -r); an app's own build commands use `Proc::AppPhp()` (the php on PATH, else phpxe-desktop's runtime: `Runtimes::DefaultPhp()` reads runtimes.json and the store, which is all a Windows install has). Never `PHP_BINARY`
   directly, never `glob/realpath/chdir` on our own files (they're inside the phar).
 - **Jobs** (`Jobs`, bin/job.php): anything slow is a job (steps = argv or `write`), followed by `watchJob()` in
-  ui.js; `kind` + `project` meta stop two at once. A job that should add an app when done: meta `then.add_project`.
+  ui.js; the console is found with ui.js `CONSOLE` (never `[data-console]` alone: the project page's root has that
+  attribute too, and the log went into a panel left hidden); `kind` + `project` meta stop two at once. A job that should add an app when done: meta `then.add_project`.
 - **Terminals** (`Terminals`, bin/term.php, public/js/terminal.js): `script -qfec $SHELL /dev/null` = a real PTY; output
   appended to `<id>.out` (trimmed at 8 MB, offset in `.trim`), input appended to `<id>.in`, resize = `stty -F <pts>`.
   GET /api/terms/{id}?from&wait long-polls only when the server has workers (`$longPoll`: desktop,
