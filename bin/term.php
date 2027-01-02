@@ -3,6 +3,8 @@
 // Keeps one terminal (see src/Terminals.php): php bin/term.php <terms>/<id>.json
 // Runs your shell under script(1), which gives it a real pseudo-terminal; its output goes straight to <id>.out,
 // and what you type (appended to <id>.in by the app) is fed to it. Ends when the shell does.
+// On Windows the shell runs under `phpxe-desktop pty` instead (a pseudo-console that writes <id>.out itself and
+// follows <id>.size), and this keeper touches <id>.beat every second to say it lives.
 
 $specFile = $argv[1] ?? '';
 $spec = is_file($specFile) ? json_decode((string)file_get_contents($specFile), true) : null;
@@ -13,8 +15,18 @@ file_put_contents("$base.pid", (string)getmypid());
 
 $env = $spec['env'] ?? [];
 $env['SHELL'] = $spec['shell'];
-$cmd = ['script', '-q', '-f', '-e', '-c', $spec['shell'], '/dev/null'];
-$p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', "$base.out", 'a'], 2 => ['file', "$base.out", 'a']], $pipes, $spec['cwd'], $env);
+$windows = PHP_OS_FAMILY === 'Windows';
+if ($windows)
+{
+    require dirname(__DIR__) . '/vendor/autoload.php';
+    touch("$base.beat");
+    $p = proc_open(XeDeveloper\Terminals::PtyCommand($spec, $base), [0 => ['pipe', 'r'], 1 => ['file', 'NUL', 'w'], 2 => ['file', "$base.err", 'a']], $pipes, $spec['cwd'], $env, ['bypass_shell' => true]);
+}
+else
+{
+    $cmd = ['script', '-q', '-f', '-e', '-c', $spec['shell'], '/dev/null'];
+    $p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', "$base.out", 'a'], 2 => ['file', "$base.out", 'a']], $pipes, $spec['cwd'], $env);
+}
 if (!is_resource($p))
 {
     file_put_contents("$base.out", "The shell couldn't start.\r\n", FILE_APPEND);
@@ -36,14 +48,20 @@ $in = "$base.in";
 $read = 0;
 $pts = null;
 $tries = 0;
+$beat = time();
 while (true)
 {
     $status = proc_get_status($p);
     if (!$status['running'])
         break;
+    if ($windows && time() !== $beat)
+    {
+        $beat = time();
+        touch("$base.beat");
+    }
 
     // Its size, as soon as the pseudo-terminal is there.
-    if ($pts === null && $tries++ < 200 && ($pts = $findPts()) !== null)
+    if (!$windows && $pts === null && $tries++ < 200 && ($pts = $findPts()) !== null)
     {
         file_put_contents("$base.pts", $pts);
         $now = json_decode((string)@file_get_contents($specFile), true) ?: $spec;
@@ -101,6 +119,9 @@ while (true)
     usleep(12000);
 }
 fclose($pipes[0]);
-$code = proc_close($p);
+// (Windows: the code proc_get_status saw when it ended; proc_close no longer has it.)
+$code = $windows ? (int)($status['exitcode'] ?? 0) : proc_close($p);
+if ($windows)
+    proc_close($p);
 file_put_contents("$base.out", "\r\n\x1b[2m[The shell ended" . ($code > 0 ? " with code $code" : '') . ". Close this tab, or open a new one.]\x1b[0m\r\n", FILE_APPEND);
 file_put_contents("$base.exit", (string)$code);

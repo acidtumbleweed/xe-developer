@@ -8,6 +8,10 @@ namespace XeDeveloper;
  *   .json  what it is (cwd, title, project, size)     .out  everything it printed (trimmed to the last TAIL when big)
  *   .in    what you typed (bin/term.php feeds it to the shell)      .pid / .pts / .trim / .exit  its state
  * Positions in the output are counted from the start (.trim = how much was dropped from the front).
+ *
+ * On Windows there is no script(1): the shell (PowerShell) runs under `phpxe-desktop pty` (a pseudo-console), which
+ * appends to .out itself and reads the size from .size; bin/term.php touches .beat every second while it lives
+ * (asking Windows whether a process exists costs a program start each time).
  */
 final class Terminals
 {
@@ -24,9 +28,11 @@ final class Terminals
     {
         if (!is_dir($cwd))
             throw new \InvalidArgumentException("$cwd isn't there.");
-        if (\Phpxe\Desktop\Places::IsWindows())
-            throw new \RuntimeException('The built-in terminal isn\'t available on Windows yet: use a PowerShell window.');
-        if (Proc::Which('script') === null)
+        $windows = \Phpxe\Desktop\Places::IsWindows();
+        $pty = $windows ? Proc::Which('phpxe-desktop') : null;
+        if ($windows && $pty === null)
+            throw new \RuntimeException('The terminal needs the phpxe-desktop command: run its installer again.');
+        if (!$windows && Proc::Which('script') === null)
             throw new \RuntimeException('The terminal needs the script command (util-linux).');
         if (count(array_filter($this->List(), fn($t) => $t['alive'])) >= self::MAX_OPEN)
             throw new \InvalidArgumentException('That\'s a lot of terminals: close some first.');
@@ -35,13 +41,25 @@ final class Terminals
         $spec = [
             'id' => $id, 'cwd' => $cwd, 'title' => $title, 'project' => $project, 'started' => time(),
             'cols' => max(20, min(500, $cols)), 'rows' => max(5, min(200, $rows)),
-            'shell' => self::Shell(),
+            'shell' => $windows ? self::WindowsShell() : self::Shell(),
             'env' => Proc::Env(['TERM' => 'xterm-256color', 'COLORTERM' => 'truecolor', 'XE_DEVELOPER' => '1', 'NO_COLOR' => '']),
         ];
         unset($spec['env']['NO_COLOR'], $spec['env']['COMPOSER_NO_INTERACTION']);
+        if ($windows)
+        {
+            $spec['pty'] = $pty;
+            file_put_contents("$base.size", "{$spec['cols']} {$spec['rows']}");
+        }
         file_put_contents("$base.json", json_encode($spec, JSON_UNESCAPED_SLASHES));
         touch("$base.out");
         touch("$base.in");
+        if ($windows)
+        {
+            if (!Proc::Detach(Proc::Script(dirname(__DIR__) . '/bin/term.php', "$base.json"), null, "$base.err"))
+                throw new \RuntimeException('The terminal couldn\'t start.');
+            $this->Prune();
+            return $this->Info($id);
+        }
         $setsid = Proc::Which('setsid');
         $runner = dirname(__DIR__) . '/bin/term.php';
         $argv = $setsid ? [$setsid, '-f', ...Proc::Script($runner, "$base.json")] : Proc::Script($runner, "$base.json");
@@ -65,6 +83,35 @@ final class Terminals
         return $shell !== '' && is_executable($shell) ? $shell : (is_executable('/bin/bash') ? '/bin/bash' : '/bin/sh');
     }
 
+    /** PowerShell 7 when it's installed, else the PowerShell every Windows has, else the command prompt. */
+    public static function WindowsShell(): string
+    {
+        return Proc::Which('pwsh') ?? Proc::Which('powershell') ?? ((string)getenv('COMSPEC') ?: 'cmd.exe');
+    }
+
+    /**
+     * What bin/term.php runs on Windows: the shell under phpxe-desktop's pseudo-console, which writes to $base.out
+     * and follows $base.size.
+     * @return list<string>
+     */
+    public static function PtyCommand(array $spec, string $base): array
+    {
+        $shell = (string)$spec['shell'];
+        $args = preg_match('~(^|[\\\\/])(pwsh|powershell)(\.exe)?$~i', $shell) ? ['-NoLogo'] : [];
+        return [(string)$spec['pty'], 'pty', '--cols', (string)$spec['cols'], '--rows', (string)$spec['rows'], '--size', "$base.size", '--out', "$base.out", '--', $shell, ...$args];
+    }
+
+    /** Whether the keeper (bin/term.php) of a terminal lives: its process on Linux, a fresh .beat on Windows. */
+    public static function Living(string $base, int $pid, ?bool $windows = null): bool
+    {
+        if ($windows ?? \Phpxe\Desktop\Places::IsWindows())
+        {
+            clearstatcache(true, "$base.beat");
+            return time() - (int)@filemtime("$base.beat") <= 6;
+        }
+        return $pid > 0 && Jobs::Alive($pid);
+    }
+
     public function Info(string $id): ?array
     {
         if (!preg_match('/^t\d{6}[0-9a-f]{8}$/', $id) || !is_file("$this->dir/$id.json"))
@@ -73,7 +120,8 @@ final class Terminals
         unset($spec['env']);
         $pid = (int)@file_get_contents("$this->dir/$id.pid");
         $starting = $pid === 0 && time() - (int)($spec['started'] ?? 0) < 10;
-        $spec['alive'] = !is_file("$this->dir/$id.exit") && ($starting || $pid > 0 && Jobs::Alive($pid));
+        unset($spec['pty']);
+        $spec['alive'] = !is_file("$this->dir/$id.exit") && ($starting || self::Living("$this->dir/$id", $pid));
         return $spec;
     }
 
@@ -143,6 +191,8 @@ final class Terminals
         $spec['cols'] = $cols;
         $spec['rows'] = $rows;
         file_put_contents("$this->dir/$id.json", json_encode($spec, JSON_UNESCAPED_SLASHES));
+        if (is_file("$this->dir/$id.size"))
+            file_put_contents("$this->dir/$id.size", "$cols $rows");
         $pts = trim((string)@file_get_contents("$this->dir/$id.pts"));
         if (preg_match('~^/dev/pts/\d+$~', $pts))
             Proc::Run(['stty', '-F', $pts, 'rows', (string)$rows, 'cols', (string)$cols], null, 5);
@@ -161,7 +211,7 @@ final class Terminals
             if (Jobs::Alive($pid))
                 Jobs::Kill($pid, 'KILL');
         }
-        foreach (['json', 'out', 'in', 'pid', 'pts', 'trim', 'exit', 'err'] as $ext)
+        foreach (['json', 'out', 'in', 'pid', 'pts', 'trim', 'exit', 'err', 'size', 'beat'] as $ext)
             @unlink("$this->dir/$id.$ext");
     }
 

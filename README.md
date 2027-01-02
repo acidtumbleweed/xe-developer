@@ -146,8 +146,9 @@ under the same rules.
 Install it from xe-market once phpxe-desktop's installer has run with `-Dev` (Git, Composer, a PHP, Rust). The same
 app, with these differences:
 
-- **No built-in terminal yet**: use a PowerShell window. Command-line apps and GitHub sign-in (`gh auth login`) are
-  typed there.
+- **The terminal is PowerShell** (PowerShell 7 when it's installed, else Windows PowerShell), run in a pseudo-console
+  by phpxe-desktop (`phpxe-desktop pty`: releases after 0.5.37, Windows 10 1809 or newer). With an older phpxe-desktop
+  the terminal's tab says the shell couldn't start: run the installer again.
 - **PHP**: there is no `php` on the PATH. Jobs (composer install, builds, tests, tasks) get the PHP registered with
   phpxe-desktop on theirs, so a project's `php …` and Composer's `vendor\bin` commands work from the buttons. In a
   project's own composer.json, write scripts as `@php …`. PHP downloads come from phpxe-desktop's runtimes (Fetch);
@@ -335,7 +336,7 @@ To list a new plugin of ours: add it to `marketplace/plugins.json` and push.
 | `src/Store.php` | SQLite: settings and your apps list |
 | `src/Proc.php` | Running programs (clean environment, `PhpArgv()` for our own PHP scripts, `AppPhp()` for your apps' builds) |
 | `src/Jobs.php`, `bin/job.php` | Background jobs (installs, builds, clones…) with logs the page follows |
-| `src/Terminals.php`, `bin/term.php` | Terminals: a shell in a pseudo-terminal (`script`), output to a file, input from a file, resized with `stty` |
+| `src/Terminals.php`, `bin/term.php` | Terminals: a shell in a pseudo-terminal (`script`; on Windows `phpxe-desktop pty`), output to a file, input from a file, resized with `stty` (Windows: a size file) |
 | `src/Tool.php` | phpxe-desktop itself: version, releases, install/update |
 | `src/Projects.php` | Apps and sites: files, templates, compile checks, Run/Build options |
 | `templates/site/`, `bin/site-template.php` | The phpxe website template (made into `templates/site.json`, which the packed app carries) |

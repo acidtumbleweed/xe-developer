@@ -22,7 +22,7 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   `Proc::Run` reads pipes without select() on Windows and `RunMany` runs one after the other; `Jobs::Alive/Kill` =
   /proc + `kill -- -pid` or tasklist + `taskkill /T`; `Tool::IsSystem` = /usr/ or Program Files, `InstallSteps` runs
   install.ps1 with PowerShell; static-php.dev downloads (`StaticBuilds/DownloadSteps`, bin/fetch-php.php: tar, ldd) and
-  the terminals stay Linux-only and say so. Our own PHP scripts (bin/job.php, bin/term.php,
+  stay Linux-only and say so. Our own PHP scripts (bin/job.php, bin/term.php,
   bin/fetch-php.php) start with `Proc::Script($file, ...$args)` (`PhpArgv()` = a bundled PHP's ini, ext dir and libs;
   the built app is packed (build.protect pack), so our code is in a phar that PHP can't start by name: Script()
   `require`s it from -r); an app's own build commands use `Proc::AppPhp()` (the php on PATH, else phpxe-desktop's runtime: `Runtimes::DefaultPhp()` reads runtimes.json and the store, which is all a Windows install has). Never `PHP_BINARY`
@@ -33,7 +33,11 @@ components/ → build/ by `composer build`), plain JS modules in public/js, SQLi
   appended to `<id>.out` (trimmed at 8 MB, offset in `.trim`), input appended to `<id>.in`, resize = `stty -F <pts>`.
   GET /api/terms/{id}?from&wait long-polls only when the server has workers (`$longPoll`: desktop,
   PHP_CLI_SERVER_WORKERS>1, XEDEV_LONG_POLL=1); data is base64. Per app (scope = project path, '' = home pages).
-  `runInTerminal(cmd)` types a command into a new one (GitHub sign-in uses it).
+  `runInTerminal(cmd)` types a command into a new one (GitHub sign-in uses it). **Windows**: `WindowsShell()`
+  (pwsh, powershell, cmd) under `phpxe-desktop pty` (`PtyCommand`: ConPTY in the launcher, which appends to `.out`
+  itself and follows `.size` = "cols rows"); alive = a fresh `.beat` touched by bin/term.php (`Living`: tasklist
+  per poll would start a program each time); Close = taskkill of the keeper's tree. Not run in tests here: only
+  `PtyCommand`/`Living` are.
 - **Git** = `Git` (porcelain v2, `ENV` no prompts/pager/colour); pull/push/fetch/publish are jobs (publish =
   `GitHub::PublishSteps`: `gh repo create … --push`, then `gh repo edit --add-topic` `GitHub::TOPIC` with `cwd` = the
   folder, so every repository made here carries `built-with-phpxe`); commit with ticked files = reset + add of those paths only; ↶ on a file = `Discard` (restore from HEAD; a file in no

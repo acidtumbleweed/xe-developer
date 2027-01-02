@@ -630,7 +630,21 @@ test('A job runs its steps and records how it ended', function () use ($tmp) {
     check(!str_contains($jobs->Get($id)['log'], "\nnever"), 'it went on after a failure');
 });
 
+test('A terminal on Windows: the shell under phpxe-desktop pty, alive by its heartbeat', function () use ($tmp) {
+    $spec = ['pty' => 'C:/x/phpxe-desktop.exe', 'shell' => 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'cols' => 90, 'rows' => 20];
+    same(['C:/x/phpxe-desktop.exe', 'pty', '--cols', '90', '--rows', '20', '--size', 'T/t1.size', '--out', 'T/t1.out', '--', $spec['shell'], '-NoLogo'], Terminals::PtyCommand($spec, 'T/t1'));
+    same(['cmd.exe'], array_slice(Terminals::PtyCommand(['shell' => 'cmd.exe'] + $spec, 'T/t1'), 11), 'the command prompt takes no PowerShell options');
+    @mkdir("$tmp/beat");
+    check(!Terminals::Living("$tmp/beat/t1", 123, true), 'no heartbeat: not alive');
+    touch("$tmp/beat/t1.beat");
+    check(Terminals::Living("$tmp/beat/t1", 0, true));
+    touch("$tmp/beat/t1.beat", time() - 30);
+    check(!Terminals::Living("$tmp/beat/t1", 0, true), 'a stale heartbeat: its keeper is gone');
+});
+
 test('A terminal is a real shell with a size', function () use ($tmp) {
+    if (PHP_OS_FAMILY === 'Windows')
+        return;   // bash and tput: the Windows terminal is PowerShell under phpxe-desktop pty
     $terms = new Terminals("$tmp/terms");
     $t = $terms->Start("$tmp/app", 'bash', "$tmp/app", 90, 20);
     try
