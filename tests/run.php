@@ -136,6 +136,8 @@ test('Projects::Resolve stays inside the app', function () use ($tmp) {
     same(null, Projects::Resolve("$tmp/app", '../escape.html'));
     same("$tmp/app/etc/passwd", Projects::Resolve("$tmp/app", '/etc/passwd'), 'a leading / still means inside the app');
     same(null, Projects::Resolve("$tmp/app", 'vendor/autoload.php'));
+    same('C:/dev/app/icon.png', Projects::Slashes('C:\\dev\\app\\icon.png', true), 'Windows real paths are compared with forward slashes');
+    same('/a\\b', Projects::Slashes('/a\\b', false));
     if (!Places::IsWindows()) // a symlink there needs a privilege
     {
         symlink('/etc', "$tmp/app/out");

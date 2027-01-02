@@ -623,7 +623,8 @@ final class Projects
                 return null;
         if (in_array($parts[0], self::SKIP, true))
             return null;
-        $root = rtrim((string)realpath($root), '/');
+        // realpath() answers with backslashes on Windows: both sides are compared written one way.
+        $root = rtrim(self::Slashes((string)realpath($root)), '/');
         if ($root === '')
             return null;
         $full = "$root/$rel";
@@ -632,7 +633,14 @@ final class Projects
         while (!file_exists($probe) && $probe !== $root)
             $probe = dirname($probe);
         $real = realpath($probe);
+        $real = $real === false ? false : self::Slashes($real);
         return $real !== false && ($real === $root || str_starts_with($real, "$root/")) ? $full : null;
+    }
+
+    /** A path with forward slashes (Windows takes them everywhere PHP does). $windows: tests say which system. */
+    public static function Slashes(string $path, ?bool $windows = null): string
+    {
+        return ($windows ?? \Phpxe\Desktop\Places::IsWindows()) ? str_replace('\\', '/', $path) : $path;
     }
 
     /** @return array{path: string, content: string, ext: string, mtime: int} */
@@ -829,7 +837,7 @@ final class Projects
     public static function Errors(string $out, string $root): array
     {
         $errors = [];
-        $root = rtrim((string)realpath($root), '/');
+        $root = rtrim(self::Slashes((string)realpath($root)), '/');
         foreach (explode("\n", $out) as $line)
         {
             if (!preg_match('~((?:/|\b)[\w./\-]+\.(?:html|php|json))\)?(?::|, line |\(line )(\d+)(?::(\d+))?~', $line, $m))
